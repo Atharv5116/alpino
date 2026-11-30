@@ -1,8 +1,10 @@
 """My Workday: the employee's dashboard at the top of Home.
 
 One Custom HTML Block ("My Workday", from patches/my_workday.{html,js,css}) laid out as the
-approved design: Today's Attendance and Days This Month, the attendance calendar across the
-whole width, Attendance Regularization and Leave Balances, Moments at Alpino and Team Pulse.
+approved design: the Attendance card (the earlier Check In / Out card, with the check-in time
+and geo-fence) and Days This Month, the attendance calendar across the whole width in the
+earlier calendar's design, Attendance Regularization and the leave balances as one row of
+number cards, Moments at Alpino (Alpino Health Foods people) and Team Pulse.
 It replaces the "Employee Check In / Out" and "My Attendance Calendar" blocks on Home (and
 the separate birthdays block, which Moments covers); HR's own blocks stay below it.
 
@@ -175,11 +177,21 @@ def _designations(employees):
 	}
 
 
+#: Moments at Alpino lists the people of Alpino Health Foods only (not Hire Hunt or the
+#: other companies' staff), found by its abbreviation so a renamed company still matches.
+MOMENTS_COMPANY_ABBR = "AHFPL"
+
+
 def _moments():
 	from alpinos.people_events import get_upcoming_birthdays_and_anniversaries
 
 	data = get_upcoming_birthdays_and_anniversaries() or {}
-	return {"birthdays": data.get("birthdays") or [], "anniversaries": data.get("anniversaries") or []}
+	company = frappe.db.get_value("Company", {"abbr": MOMENTS_COMPANY_ABBR}, "name")
+
+	def ours(rows):
+		return [r for r in rows or [] if not company or r.get("company") == company]
+
+	return {"birthdays": ours(data.get("birthdays")), "anniversaries": ours(data.get("anniversaries"))}
 
 
 def _pulse():
@@ -216,7 +228,28 @@ def _pulse():
 		wfh = _get_wfh_days(r["employee"], today, today).get(today) if r.get("employee") else None
 		r["part"] = ((wfh.get("period") or "Half Day") if wfh and wfh["half"] else "Full Day")
 		r.update(_where(info.get(r.get("employee"))))
+		r.update(_wfh_span(r.get("employee"), today))
 	return {"on_leave": on_leave, "on_wfh": on_wfh}
+
+
+def _wfh_span(employee, today):
+	"""From and to dates of the approved WFH request covering today (today alone when the day
+	comes from a marked Attendance only)."""
+	span = None
+	if employee and frappe.db.exists("DocType", "Work From Home Request"):
+		span = frappe.db.sql(
+			"""
+			SELECT `date` AS from_date, IFNULL(to_date, `date`) AS to_date
+			FROM `tabWork From Home Request`
+			WHERE employee = %(emp)s AND IFNULL(status, '') = 'Approved'
+				AND `date` <= %(today)s AND IFNULL(to_date, `date`) >= %(today)s
+			ORDER BY `date` LIMIT 1
+			""",
+			{"emp": employee, "today": today},
+			as_dict=True,
+		)
+	row = span[0] if span else {"from_date": today, "to_date": today}
+	return {"from_date": str(row["from_date"]), "to_date": str(row["to_date"])}
 
 
 def _where(row):

@@ -2,11 +2,28 @@ const root = root_element;
 const q = (s) => root.querySelector(s);
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const PIN = '<svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
-// half days: the first half's colour fades into the second half's
-const HALF_TINT = { present: "#d6efdd", leave: "#d3e8fb", wfh: "#e7defa", absent: "#fbdcdc", open: "#f1f1f1" };
-const HALF_INK = { present: "var(--green)", leave: "var(--blue)", wfh: "var(--purple)", absent: "var(--red)", open: "var(--muted)" };
+// The calendar keeps the earlier My Attendance Calendar look: each day is coloured by its
+// working hours, a half day fades from the first half's colour into the second's, and WFH /
+// regularized days carry a symbol instead of a colour of their own.
+const TINT = {
+  full: ["#ecfdf5", "#a7f3d0"], short: ["#fff3e0", "#ffb74d"], absent: ["#fef2f2", "#fca5a5"],
+  leave: ["#f5f3ff", "#ddd6fe"], holiday: ["#f1f5f9", "#cbd5e1"], none: ["#f9fafb", "#e5e7eb"],
+};
+// a WFH half is a working half
+const HALF_TINT = { present: "#d1fae5", wfh: "#d1fae5", absent: "#fee2e2", leave: "#ede9fe", open: "#f3f4f6" };
+function circ(fill, stroke, inner) {
+  return '<svg viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="6.5" fill="' + fill + '" stroke="' + stroke + '" stroke-width="0.8"/>' + inner + "</svg>";
+}
+const ICON = {
+  full: circ("#e2e8f0", "#94a3b8", '<path d="M4 7l2 2 4-4" stroke="#16a34a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'),
+  short: circ("#ffedd5", "#fdba74", '<text x="7" y="10.5" text-anchor="middle" font-size="8" fill="#c2410c" font-weight="700">!</text>'),
+  absent: circ("#fee2e2", "#fca5a5", '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5" stroke="#dc2626" stroke-width="1.4" stroke-linecap="round"/>'),
+  half: circ("#fef9c3", "#fde047", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#854d0e">½</text>'),
+  leave: circ("#ede9fe", "#c4b5fd", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#6d28d9">L</text>'),
+  holiday: circ("#e2e8f0", "#94a3b8", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#475569">H</text>'),
+  wfh: circ("#dbeafe", "#93c5fd", '<path d="M3 7.5L7 4l4 3.5" stroke="#2563eb" stroke-width="1" stroke-linecap="round"/><path d="M4.5 7.5v3h2V9h1v1.5h2v-3" stroke="#2563eb" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>'),
+  reg: circ("#cffafe", "#67e8f9", '<text x="7" y="10" text-anchor="middle" font-size="8.5" fill="#0e7490" font-weight="700">R</text>'),
+};
 
 const todayKey = frappe.datetime.get_today();
 let workday = null;
@@ -39,8 +56,8 @@ function ampm(t) {
   return pad2(h) + ":" + pad2(m) + " " + ap;
 }
 function keyOf(y, m, d) { return y + "-" + pad2(m) + "-" + pad2(d); }
+function dmy(key) { return key ? key.slice(8, 10) + "-" + key.slice(5, 7) + "-" + key.slice(0, 4) : ""; }
 function dayLabel(key) { const p = key.split("-"); return parseInt(p[2], 10) + " " + MON[parseInt(p[1], 10) - 1]; }
-function initials(name) { return (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""); }
 function shiftText(o) { return o && o.shift ? o.shift + " Shift" + (o.shift_start ? ", " + ampm(o.shift_start) + " to " + ampm(o.shift_end) : "") : ""; }
 function leaveName(t) { return /leave|off/i.test(t || "") ? t : (t || "") + " Leave"; }
 
@@ -57,12 +74,12 @@ q("#mw-btn-out").addEventListener("click", checkOut);
 
 function setState(text, kind) {
   stateEl.textContent = text;
-  stateEl.className = "mw-pill dot " + ({ in: "green", out: "", none: "", error: "orange", leave: "blue", wfh: "purple" }[kind] || "");
+  stateEl.title = text;
+  stateEl.className = "mw-st " + (kind || "");
 }
 function btn(which, disabled) {
   const el = q(which === "btn-in" ? "#mw-btn-in" : "#mw-btn-out");
   el.disabled = !!disabled;
-  el.classList.toggle("go", !disabled);   // the action you can take now is the green one
 }
 function formatDuration(ms) {
   ms = Math.max(ms || 0, 0);
@@ -80,7 +97,7 @@ function stopTimer() { if (timer) clearInterval(timer); }
 function setPausedTimer(seconds) { timerEl.textContent = formatDuration((seconds || 0) * 1000); }
 function resetUI() {
   const lv = workday && workday.today && workday.today.leave;
-  if (lv && !lv.half) setState("On leave", "leave"); else setState("Not checked in", "none");
+  if (lv && !lv.half) setState("On Leave", "leave"); else setState("Not Checked In", "none");
   btn("btn-in", false); btn("btn-out", true); timerEl.textContent = "00:00:00";
 }
 function showError(err) {
@@ -99,12 +116,12 @@ function loadStatus() {
       const m = r.message || {};
       noBiometric = !!m.no_biometric; webCheckinRules = !!m.web_checkin_rules; approvedWFH = !!m.approved_wfh;
       if (m.status === "IN") {
-        setState("On duty", "in"); btn("btn-in", true); btn("btn-out", false);
+        setState("Checked In", "in"); btn("btn-in", true); btn("btn-out", false);
         if (m.last_time) startTimer(new Date(m.last_time));
         return;
       }
       if (m.status === "OUT") {
-        stopTimer(); setState("Checked out", "out"); btn("btn-in", true); btn("btn-out", true);
+        stopTimer(); setState("Checked Out", "out"); btn("btn-in", true); btn("btn-out", true);
         setPausedTimer(m.elapsed_seconds);
         return;
       }
@@ -384,7 +401,7 @@ function showWFHTaskDialog(wfhData, onConfirm, onCancel) {
   d.show();
 }
 
-/* ---------------------------------------------------------- today, regularization, leave, people */
+/* ---------------------------------------------------------- today, counts, people */
 function loadWorkday() {
   frappe.call({
     method: "alpinos.my_workday.get_workday",
@@ -392,87 +409,68 @@ function loadWorkday() {
     callback(r) {
       if (r.exc) return;
       workday = r.message || {};
-      renderToday(); renderRegularization(); renderLeaves(); renderMoments(); renderPulse();
+      renderToday(); renderCounts(); renderMoments(); renderPulse();
     },
   });
 }
 
+// The earlier card, plus the check-in time and where it was made.
 function renderToday() {
-  const t = workday.today;
-  const sh = q("#mw-shift"), geo = q("#mw-geo");
-  if (!t) { q("#mw-where").textContent = "No Employee is linked to this login."; return; }
-  if (t.shift) { sh.textContent = shiftText(t); sh.style.display = ""; } else sh.style.display = "none";
-  const fi = t.first_in, lo = t.last_out;
-  const inEl = q("#mw-in"), outEl = q("#mw-out");
-  inEl.textContent = fi ? ampm(fi.time) : "Not yet"; inEl.classList.toggle("none", !fi);
-  outEl.textContent = lo ? ampm(lo.time) : "Not yet"; outEl.classList.toggle("none", !lo);
-  let inSub = "";
-  if (fi) inSub = fi.source + (t.late ? ", late by " + hm(t.late_minutes) : (t.late_minutes != null ? ", on time" : ""));
-  else if (t.leave) inSub = leaveName(t.leave.leave_type) + (t.leave.half ? ", " + (t.leave.period || "half day") : "");
-  q("#mw-in-sub").textContent = inSub;
-  q("#mw-out-sub").textContent = lo ? lo.source + (lo.outside ? ", outside geo-fence" : "") : (t.shift_end ? "Shift ends " + ampm(t.shift_end) : "");
-  if (fi) {
-    q("#mw-where").textContent = fi.source === "Biometric" ? "Checked in on the biometric device" : "Web check-in" + (fi.reason ? ": " + fi.reason : "");
-    geo.style.display = "";
-    if (t.wfh && fi.source === "Web") { geo.textContent = "WFH approved"; geo.className = "mw-pill dot purple"; }
-    else if (fi.outside) { geo.textContent = "Outside geo-fence"; geo.className = "mw-pill dot orange"; }
-    else { geo.textContent = "Inside geo-fence"; geo.className = "mw-pill dot green"; }
-  } else {
-    q("#mw-where").textContent = t.wfh ? "Work from home approved for today" + (t.wfh.half ? " (" + (t.wfh.period || "half day") + ")" : "") : "No punch yet today";
-    geo.style.display = "none";
+  const t = workday.today, box = q("#mw-att-info"), geo = q("#mw-geo");
+  const fi = t && t.first_in;
+  if (!fi) { box.style.display = "none"; return; }
+  q("#mw-in").textContent = ampm(fi.time);
+  if (t.wfh && fi.source === "Web") { geo.textContent = "WFH approved"; geo.className = "mw-pill dot purple"; }
+  else if (fi.outside) { geo.textContent = "Outside geo-fence"; geo.className = "mw-pill dot orange"; }
+  else { geo.textContent = "Inside geo-fence"; geo.className = "mw-pill dot green"; }
+  box.style.display = "";
+}
+
+// Attendance Regularization and every leave balance as number cards, all in one row.
+function renderCounts() {
+  const g = workday.regularization, rows = workday.leave_balances || [];
+  let html = "";
+  if (g) {
+    html += '<div class="mw-nc" data-go="reg" title="New Attendance Request"><div class="t">Attendance Regularization</div><div class="v">' +
+      (g.exempt ? "No limit" : esc(g.left) + "<small>of " + esc(g.cap) + " left</small>") + "</div></div>";
   }
+  rows.forEach((r) => {
+    html += '<div class="mw-nc" data-go="leave" title="Leave balance"><div class="t">' + esc(leaveName(r.leave_type)) + '</div><div class="v">' + esc(r.left) + "</div></div>";
+  });
+  const box = q("#mw-counts");
+  box.innerHTML = html;
+  box.style.display = html ? "" : "none";
+  box.querySelectorAll(".mw-nc").forEach((el) => el.addEventListener("click", () => {
+    if (el.dataset.go === "reg") frappe.new_doc("Attendance Request");
+    else frappe.set_route("query-report", "Employee Leave Balance", workday && workday.employee ? { employee: workday.employee } : {});
+  }));
 }
 
-function renderRegularization() {
-  const g = workday.regularization;
-  if (!g) { q("#mw-reg-sub").textContent = "No Employee is linked to this login."; return; }
-  q("#mw-reg-sub").textContent = "Check-in / check-out edits for " + g.month;
-  if (g.exempt) {
-    q("#mw-reg-big").innerHTML = "No limit";
-    q("#mw-reg-used").textContent = "HR Manager is not capped. " + g.used + " used this month.";
-  } else {
-    q("#mw-reg-big").innerHTML = g.left + "<small>of " + g.cap + " left</small>";
-    q("#mw-reg-used").textContent = g.used + (g.used === 1 ? " edit" : " edits") + " used this month";
-  }
-  q("#mw-reg-segs").innerHTML = Array.from({ length: g.cap }, (_, i) => "<i" + (i < g.used ? ' class="u"' : "") + "></i>").join("");
-}
-q("#mw-reg-new").addEventListener("click", () => frappe.new_doc("Attendance Request"));
-
-function renderLeaves() {
-  const rows = workday.leave_balances || [];
-  const colors = ["var(--blue)", "var(--green)", "var(--yellow)", "var(--purple)", "var(--cyan)"];
-  q("#mw-leaves").innerHTML = rows.length ? rows.map((r, i) =>
-    `<div class="mw-lb"><div><b>${esc(leaveName(r.leave_type))}</b><span>${esc(r.allocated)} allocated, lapses ${esc(r.to_label)}</span></div><span class="v num" style="color:${colors[i % colors.length]}">${esc(r.left)}<small>d</small></span></div>`
-  ).join("") : '<div class="mw-empty">No leave allocated for today.</div>';
-}
-q("#mw-leave-link").addEventListener("click", () => frappe.set_route("query-report", "Employee Leave Balance", workday && workday.employee ? { employee: workday.employee } : {}));
-
-function personRow(name, sub, pill, det) {
-  return `<div class="mw-person"><div class="mw-prow"><span class="av">${esc(initials(name))}</span><div class="nm"><b>${esc(name)}</b><span class="sub">${esc(sub || "")}</span></div>${pill || ""}</div>${det || ""}</div>`;
-}
-function datePill(key) {
-  const tomorrow = frappe.datetime.add_days(todayKey, 1);
-  if (key === todayKey) return '<span class="mw-pill red">Today</span>';
-  if (key === tomorrow) return '<span class="mw-pill orange">Tomorrow</span>';
-  return '<span class="mw-pill">' + esc(dayLabel(key)) + "</span>";
+function row(name, sub, right) {
+  return '<div class="mw-row"><div class="l"><b>' + esc(name) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + '</div><div class="r">' + right + "</div></div>";
 }
 function renderMoments() {
   const m = workday.moments || {}, bd = m.birthdays || [], an = m.anniversaries || [];
-  q("#mw-mom-count").textContent = (bd.length + an.length) + " Milestones";
-  q("#mw-bd-count").textContent = bd.length + " this month";
-  q("#mw-an-count").textContent = an.length + " this month";
-  q("#mw-bd").innerHTML = bd.length ? bd.map((r) => personRow(r.employee_name, r.designation || r.company, datePill(r.date))).join("") : '<div class="mw-empty">No birthdays this month</div>';
-  q("#mw-an").innerHTML = an.length ? an.map((r) => personRow(r.employee_name, (r.designation ? r.designation + ", " : "") + dayLabel(r.date), '<span class="mw-pill yellow">' + r.years + (r.years === 1 ? " Yr" : " Yrs") + "</span>")).join("") : '<div class="mw-empty">No work anniversaries this month</div>';
+  q("#mw-bd-count").textContent = bd.length;
+  q("#mw-an-count").textContent = an.length;
+  q("#mw-bd").innerHTML = bd.length ? bd.map((r) => row(r.employee_name, r.designation, "<span>" + esc(dayLabel(r.date)) + "</span>")).join("")
+    : '<div class="mw-empty">No birthdays this month</div>';
+  q("#mw-an").innerHTML = an.length ? an.map((r) => row(r.employee_name, r.designation,
+    "<span>" + esc(dayLabel(r.date)) + '</span><span class="y">' + r.years + (r.years === 1 ? " yr" : " yrs") + "</span>")).join("")
+    : '<div class="mw-empty">No work anniversaries this month</div>';
 }
 function renderPulse() {
   const p = workday.pulse || {}, lv = p.on_leave || [], wf = p.on_wfh || [];
-  q("#mw-pl-lv").textContent = lv.length + " On Leave";
-  q("#mw-pl-wf").textContent = wf.length + " WFH";
+  q("#mw-pl-lv").textContent = lv.length;
+  q("#mw-pl-wf").textContent = wf.length;
   const where = (r) => [r.designation, r.branch || r.department].filter(Boolean).join(", ");
-  q("#mw-onleave").innerHTML = lv.length ? lv.map((r) => personRow(r.employee_name, where(r), "",
-    `<div class="det"><span class="mw-pill blue">${esc(leaveName(r.leave_type))}</span>${esc(r.part)}</div>`)).join("") : '<div class="mw-empty">No one on leave today</div>';
-  q("#mw-onwfh").innerHTML = wf.length ? wf.map((r) => personRow(r.employee_name, where(r), "",
-    `<div class="det"><span class="mw-pill purple">WFH</span>${esc(r.part)}</div>`)).join("") : '<div class="mw-empty">No one on WFH today</div>';
+  const dates = (r) => {
+    const a = r.from_date, b = r.to_date;
+    return "<span>" + esc(!b || b === a ? dmy(a) : dmy(a) + " to " + dmy(b)) + "</span>" +
+      (r.part && r.part !== "Full Day" ? '<span class="p">' + esc(r.part) + "</span>" : "");
+  };
+  q("#mw-onleave").innerHTML = lv.length ? lv.map((r) => row(r.employee_name, where(r), dates(r))).join("") : '<div class="mw-empty">No one on leave today</div>';
+  q("#mw-onwfh").innerHTML = wf.length ? wf.map((r) => row(r.employee_name, where(r), dates(r))).join("") : '<div class="mw-empty">No one on WFH today</div>';
 }
 
 /* --------------------------------------------------------------------- the month */
@@ -495,100 +493,71 @@ function shortHours(it, key) {
   return it.worked_minutes + 1 < need;
 }
 
-function dayClass(it, key) {
-  if (key === todayKey) return "now";
-  if (it.holiday && (!it.status || it.status === "Holiday")) return it.weekly_off ? "off" : "hol";
-  if (it.halves && it.halves.length === 2) return "hd";
+// What a day looks like: its colour from the working hours, its icon, and the WFH /
+// regularized symbols. The rules for the day (halves, late from the day's shift, geo-fence,
+// regularized) all come from the server.
+function dayLook(it, key) {
+  const look = { tint: "none", icon: "", wfh: !!it.wfh, reg: !!it.regularized };
   const s = it.status;
-  const past = key < todayKey;
-  if (s === "Present") {
-    if (it.regularized) return "r";
-    if (it.wfh && !it.wfh_half) return "w";
-    if ((it.check_in && !it.check_out && past) || shortHours(it, key)) return "x";
-    return "pr";
+  if (it.holiday && (!s || s === "Holiday")) return Object.assign(look, { tint: "holiday", icon: "holiday" });
+  if (it.halves && it.halves.length === 2) return Object.assign(look, { half: true, icon: "half" });
+  if (s === "On Leave") return Object.assign(look, { tint: "leave", icon: "leave" });
+  if (s === "Absent") return Object.assign(look, it.check_in ? { tint: "short", icon: "short" } : { tint: "absent", icon: "absent" });
+  if (s === "Half Day") return Object.assign(look, { tint: "short", icon: "half" });
+  if (it.check_in) {
+    if (!it.check_out) return key < todayKey ? Object.assign(look, { tint: "short", icon: "short" }) : look;   // today: still at work
+    return Object.assign(look, shortHours(it, key) ? { tint: "short", icon: "short" } : { tint: "full", icon: "full" });
   }
-  if (s === "Work From Home") return "w";
-  if (s === "On Leave") return "lv";
-  if (s === "Absent") return it.check_in ? "x" : "ab";
-  if (s === "Half Day") return "x";
-  if (!s && it.wfh && !it.wfh_half) return "w";
-  return "";
+  if (s === "Present" || s === "Work From Home") return Object.assign(look, { tint: "full", icon: "full" });
+  return look;
+}
+
+function tooltip(it, key, look) {
+  const parts = [key, look.half ? "Half day" : (it.status || "Not marked")];
+  if (it.check_in || it.check_out) parts.push("In: " + (hhmm(it.check_in) || "—") + " Out: " + (hhmm(it.check_out) || "—"));
+  if (it.worked_minutes != null) parts.push(hm(it.worked_minutes) + " worked" + (it.required_minutes ? " of " + hm(it.required_minutes) : ""));
+  const extra = [];
+  if (look.half) extra.push("First half: " + it.halves[0].label + ", Second half: " + it.halves[1].label);
+  else if (it.status === "On Leave" && it.leave_type) extra.push(leaveName(it.leave_type));
+  if (it.wfh) extra.push("Work From Home" + (it.wfh_half ? " (half day)" : ""));
+  if (it.regularized) extra.push("Regularized");
+  if (it.late_coming && it.check_in) extra.push("Late " + hm(it.late_minutes) + " after shift start");
+  if (it.out_of_geo) extra.push("Punch outside the geo-fence" + (it.geo_reason ? " (" + it.geo_reason + ")" : ""));
+  if (it.holiday) extra.push(it.weekly_off ? "Weekly Off" : (it.holiday_name || "Holiday"));
+  if (it.shift) extra.push(shiftText(it));
+  return parts.join(" — ") + (extra.length ? " — " + extra.join(". ") + "." : "");
 }
 
 function renderCalendar(days) {
   const cal = q("#mw-cal");
   const first = new Date(view.y, view.m - 1, 1), total = new Date(view.y, view.m, 0).getDate();
-  const lead = (first.getDay() + 6) % 7;
-  let html = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => '<div class="mw-wd">' + d + "</div>").join("");
-  for (let i = 0; i < lead; i++) html += '<div class="mw-day out"></div>';
+  let html = "";
+  for (let i = 0; i < first.getDay(); i++) html += '<div class="mw-day blank"></div>';
   for (let d = 1; d <= total; d++) {
     const key = keyOf(view.y, view.m, d), it = days[key] || {};
-    const cls = dayClass(it, key);
-    let tag = "", body = "", style = "";
-    const times = it.check_in ? hhmm(it.check_in) + " → " + (it.check_out ? hhmm(it.check_out) : "--:--") : "";
-    const hours = it.worked_minutes != null ? hm(it.worked_minutes) + (it.shift ? ", " + it.shift : "") : (it.shift && it.check_in ? it.shift : "");
-    if (cls === "hd") {
-      const a = it.halves[0], b = it.halves[1];
-      style = ` style="background:linear-gradient(105deg, ${HALF_TINT[a.kind]} 0 38%, ${HALF_TINT[b.kind]} 62% 100%)"`;
-      tag = '<span class="tg" style="color:var(--text-2)">½ + ½</span>';
-      body = `<span class="hl"><b style="color:${HALF_INK[a.kind]}">1st ½</b> ${esc(a.label)}</span><span class="hl"><b style="color:${HALF_INK[b.kind]}">2nd ½</b> ${esc(b.label)}</span>` +
-        (times ? `<span class="h">${esc(times)}</span>` : "");
-    } else if (cls === "now") {
-      tag = '<span class="tg">Today</span>';
-      body = it.check_in ? `<span class="t">In: ${esc(ampm(it.check_in))}</span><span class="h">${it.check_out ? "Out: " + esc(ampm(it.check_out)) : "Active"}${it.shift ? ", " + esc(it.shift) : ""}</span>`
-        : `<span class="t">${esc(it.status === "On Leave" ? leaveName(it.leave_type) : it.holiday ? (it.holiday_name || "Holiday") : "Not checked in")}</span>`;
-    } else if (cls === "off" || cls === "hol") {
-      body = `<span class="t">${esc(it.weekly_off ? "Weekly Off" : (it.holiday_name || "Holiday"))}</span>`;
-    } else if (cls === "lv") {
-      tag = '<span class="tg">Leave</span>';
-      body = `<span class="t">${esc(leaveName(it.leave_type || "Leave"))}</span><span class="h">Full day</span>`;
-    } else if (cls === "ab") {
-      tag = '<span class="tg">✕</span>';
-      body = '<span class="t">Absent</span>';
-    } else if (it.status || it.check_in || it.wfh) {
-      tag = cls === "w" ? '<span class="tg">WFH</span>' : cls === "x" ? '<span class="tg">!</span>' : cls === "r" ? '<span class="tg">✓</span>' : cls === "pr" ? '<span class="tg">●</span>' : "";
-      const first = times || (cls === "w" ? "Remote" : cls === "x" ? (it.status === "Half Day" ? "Half Day" : "Shortage") : (it.status || ""));
-      body = `<span class="t">${esc(first)}</span>` + (hours ? `<span class="h">${esc(hours)}</span>` : "");
+    const look = dayLook(it, key);
+    let style;
+    if (look.half) {
+      const a = HALF_TINT[it.halves[0].kind] || HALF_TINT.open, b = HALF_TINT[it.halves[1].kind] || HALF_TINT.open;
+      style = "background:linear-gradient(105deg," + a + " 0%," + a + " 38%," + b + " 62%," + b + " 100%);border-color:#d1d5db";
+    } else {
+      style = "background:" + TINT[look.tint][0] + ";border-color:" + TINT[look.tint][1];
     }
-    if (it.late_coming && cls !== "now" && cls !== "off" && cls !== "hol") tag = `<span class="tg late">Late ${esc(hm(it.late_minutes))}</span>`;
-    else if (it.out_of_geo && !tag.includes("late")) tag = tag || `<span class="tg">${PIN}</span>`;
-    if (it.out_of_geo) body += `<span class="g" title="Punch outside the geo-fence">${PIN}${esc(it.geo_reason || "Outside geo-fence")}</span>`;
-    html += `<div class="mw-day ${cls}" data-key="${key}"${style}><span class="d">${pad2(d)}</span>${tag}${body}</div>`;
+    const late = it.late_coming && it.check_in;
+    const icons = (look.wfh ? '<span title="Work From Home">' + ICON.wfh + "</span>" : "") +
+      (look.reg ? '<span title="Regularized">' + ICON.reg + "</span>" : "") +
+      (look.icon ? ICON[look.icon] : '<span style="color:#9ca3af">—</span>');
+    let body = "";
+    if (it.holiday && !it.weekly_off && it.holiday_name) body += '<span class="nm">' + esc(it.holiday_name) + "</span>";
+    const badges = (late ? '<em class="bdg late">&#128340; Late ' + esc(hm(it.late_minutes)) + "</em>" : "") +
+      (it.out_of_geo ? '<em class="bdg geo">&#128205; Outside geo</em>' : "");
+    if (badges) body += '<span class="bdgs">' + badges + "</span>";
+    if (it.check_in || it.check_out) body += '<span class="tm">' + esc((hhmm(it.check_in) || "—") + " → " + (hhmm(it.check_out) || "—")) + "</span>";
+    const cls = "mw-day" + (key === todayKey ? " today" : "") + (late ? " late" : "");
+    html += '<div class="' + cls + '" data-key="' + key + '" style="' + style + '" title="' + esc(tooltip(it, key, look)) + '">' +
+      '<span class="hd"><span class="dn">' + d + '</span><span class="ic">' + icons + "</span></span>" + body + "</div>";
   }
-  const trail = (7 - ((lead + total) % 7)) % 7;
-  for (let i = 0; i < trail; i++) html += '<div class="mw-day out"></div>';
   cal.innerHTML = html;
-  cal.querySelectorAll(".mw-day[data-key]").forEach((el) => el.addEventListener("click", () => select(el.dataset.key)));
-  const inMonth = todayKey.slice(0, 7) === keyOf(view.y, view.m, 1).slice(0, 7);
-  select(inMonth ? todayKey : null);
-}
-
-function select(key) {
-  const bar = q("#mw-sel");
-  q("#mw-cal").querySelectorAll(".mw-day.sel").forEach((e) => e.classList.remove("sel"));
-  if (!key) { bar.style.display = "none"; return; }
-  const el = q(`#mw-cal .mw-day[data-key="${key}"]`);
-  if (el) el.classList.add("sel");
-  const it = (monthData[key.slice(0, 7)] || {})[key] || {};
-  const dt = new Date(key + "T00:00:00");
-  const parts = [];
-  if (it.halves && it.halves.length === 2) parts.push("First half: " + it.halves[0].label + ", second half: " + it.halves[1].label);
-  else if (it.status === "On Leave") parts.push(leaveName(it.leave_type || "Leave"));
-  if (it.shift) parts.push(shiftText(it));
-  if (it.check_in) parts.push("Check-In: " + ampm(it.check_in) + (it.late_coming ? " (late by " + hm(it.late_minutes) + ")" : ""));
-  if (it.check_in) parts.push("Check-Out: " + (it.check_out ? ampm(it.check_out) : (key === todayKey ? "pending" : "missing")));
-  if (it.worked_minutes != null) parts.push(hm(it.worked_minutes) + " worked" + (it.required_minutes ? " of " + hm(it.required_minutes) : ""));
-  if (it.out_of_geo) parts.push("Punch outside the geo-fence" + (it.geo_reason ? " (" + it.geo_reason + ")" : ""));
-  if (it.wfh) parts.push("Work from home approved" + (it.wfh_half ? " for half the day" : ""));
-  if (it.regularized) parts.push("Regularized");
-  if (it.holiday) parts.push(it.weekly_off ? "Weekly off" : (it.holiday_name || "Holiday"));
-  const status = key === todayKey && it.check_in && !it.check_out ? ["Active Session", "green"]
-    : it.halves ? ["Half Day", ""] : it.status === "Present" ? ["Present", "green"] : it.status === "Absent" ? ["Absent", "red"]
-    : it.status === "On Leave" ? ["On Leave", "blue"] : it.status === "Work From Home" ? ["WFH", "purple"] : it.status ? [it.status, ""] : null;
-  bar.innerHTML = `<span class="dd">${dt.getDate()}</span><b>Selected Date: ${DAYS[dt.getDay()]}, ${MON[dt.getMonth()]} ${dt.getDate()}</b>` +
-    (status ? `<span class="mw-pill ${status[1]}">${esc(status[0])}</span>` : "") +
-    `<span class="x">${esc(parts.join(", ") || (key > todayKey ? "Upcoming" : "Nothing recorded"))}</span>`;
-  bar.style.display = "";
 }
 
 function loadMonth(y, m, force) {
@@ -609,7 +578,6 @@ function renderDays(days, y, m) {
   const total = new Date(y, m, 0).getDate();
   const c = { present: 0, leave: 0, wfh: 0, absent: 0, remaining: 0, unmarked: 0 };
   let workedSum = 0, workedN = 0, late15 = 0, late30 = 0, working = 0;
-  const needs = {};
   for (let d = 1; d <= total; d++) {
     const key = keyOf(y, m, d), it = days[key] || {};
     if (it.holiday && (!it.status || it.status === "Holiday")) continue;
@@ -630,19 +598,16 @@ function renderDays(days, y, m) {
     else if (it.status === "Half Day") { c.present += 0.5; c.absent += 0.5; }
     else if (key === todayKey) c[it.check_in ? "present" : "remaining"]++;
     else c.unmarked++;
-    // Avg Work / Day: full weekdays only. Saturdays have their own shorter hours and a half day
+    // Avg Working Hours: full weekdays only. Saturdays have their own shorter hours and a half day
     // is half a day, so mixing them in would pull the average below what a full day needs.
     const weekday = new Date(key + "T00:00:00").getDay() !== 6;
     const fullDay = !(it.halves && it.halves.length === 2) && (it.status === "Present" || it.status === "Work From Home");
     if (key < todayKey && weekday && fullDay && it.worked_minutes) {
       workedSum += it.worked_minutes; workedN++;
-      if (it.required_minutes) needs[it.required_minutes] = (needs[it.required_minutes] || 0) + 1;
     }
     if (it.late_coming) { if ((it.late_minutes || 0) < 30) late15++; else late30++; }
   }
-  // the weekday requirement most of the month's full days were measured against
-  const need = Object.keys(needs).sort((a, b) => needs[b] - needs[a])[0];
-  const parts = [["Present", c.present, "#2e9e5b"], ["Leave", c.leave, "#0e95c9"], ["Work From Home", c.wfh, "#9a52d6"], ["Absent", c.absent, "#cc2929"], ["Remaining", c.remaining, "#d9d9d9"]];
+  const parts = [["Present", c.present, "#2e9e5b"], ["Leave", c.leave, "#8b5cf6"], ["Work From Home", c.wfh, "#3b82f6"], ["Absent", c.absent, "#cc2929"], ["Remaining", c.remaining, "#d9d9d9"]];
   if (c.unmarked) parts.push(["Not marked", c.unmarked, "#b0b0b0"]);
   q("#mw-days-sub").textContent = MONTHS[m - 1] + " " + y + ", by each day's shift";
   q("#mw-total").textContent = working;
@@ -666,12 +631,13 @@ function renderDays(days, y, m) {
     keys.appendChild(k);
   });
   q("#mw-avg").textContent = workedN ? hm(workedSum / workedN) : "0h";
-  q("#mw-avg-sub").textContent = need ? "Full weekdays, shift needs " + hm(+need) : "Full weekdays only";
-  q("#mw-late15").innerHTML = late15 + "<small>" + (late15 === 1 ? "day" : "days") + "</small>";
-  q("#mw-late30").innerHTML = late30 + "<small>" + (late30 === 1 ? "day" : "days") + "</small>";
+  q("#mw-late15").textContent = late15;
+  q("#mw-late30").textContent = late30;
 }
 
 /* ------------------------------------------------------------------------ start */
+q("#mw-lg-wfh").innerHTML = ICON.wfh + "Work From Home";
+q("#mw-lg-reg").innerHTML = ICON.reg + "Regularized";
 loadStatus();
 loadWorkday();
 loadMonth(parseInt(todayKey.slice(0, 4), 10), parseInt(todayKey.slice(5, 7), 10));

@@ -169,3 +169,41 @@ def _run():
 		_assert(getdate(day) in W._get_regularized_days(emp, day, day), f"approved correction {emp} {day} not shown")
 
 	check("Regularized = approved check-in/out corrections only, never On Duty", _regularized_only_corrections)
+
+	def _moments_alpino_only():
+		import alpinos.people_events as pe
+
+		ahfpl = frappe.db.get_value("Company", {"abbr": M.MOMENTS_COMPANY_ABBR}, "name")
+		_assert(ahfpl, "no AHFPL company on this site")
+		real = pe.get_upcoming_birthdays_and_anniversaries
+		pe.get_upcoming_birthdays_and_anniversaries = lambda *a, **k: {
+			"birthdays": [{"employee_name": "A", "company": ahfpl}, {"employee_name": "B", "company": "Hire Hunt"}],
+			"anniversaries": [{"employee_name": "C", "company": "Alpino Hospitality Pvt. Ltd."}, {"employee_name": "D", "company": ahfpl}],
+		}
+		try:
+			m = M._moments()
+		finally:
+			pe.get_upcoming_birthdays_and_anniversaries = real
+		_assert([r["employee_name"] for r in m["birthdays"]] == ["A"], m)
+		_assert([r["employee_name"] for r in m["anniversaries"]] == ["D"], m)
+		for r in M._moments()["birthdays"] + M._moments()["anniversaries"]:
+			_assert(r.get("company") == ahfpl, r)
+
+	check("Moments at Alpino lists Alpino Health Foods people only", _moments_alpino_only)
+
+	def _wfh_dates():
+		from frappe.utils import add_days, getdate, nowdate
+
+		today = getdate(nowdate())
+		emp = e.name
+		frappe.db.sql("DELETE FROM `tabWork From Home Request` WHERE employee = %s AND `date` <= %s AND IFNULL(to_date, `date`) >= %s", (emp, today, today))
+		_assert(M._wfh_span(emp, today) == {"from_date": str(today), "to_date": str(today)}, "no request: today alone")
+		frappe.db.sql(
+			"""INSERT INTO `tabWork From Home Request` (name, employee, `date`, to_date, status, docstatus, creation, modified)
+			   VALUES ('WFH-MWTEST-1', %s, %s, %s, 'Approved', 1, NOW(), NOW())""",
+			(emp, add_days(today, -1), add_days(today, 2)),
+		)
+		span = M._wfh_span(emp, today)
+		_assert(span == {"from_date": str(add_days(today, -1)), "to_date": str(add_days(today, 2))}, span)
+
+	check("Team Pulse WFH rows carry the request's from and to dates", _wfh_dates)
