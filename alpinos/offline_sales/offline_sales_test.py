@@ -589,7 +589,7 @@ def _gate():
 
 	def _sales_order():
 		wh = frappe.db.get_value("Warehouse", {"is_group": 0, "company": F.company}, "name")
-		item = frappe.db.get_value("Item", {"disabled": 0, "is_stock_item": 1}, "name")
+		item = frappe.db.get_value("Item", {"disabled": 0, "is_stock_item": 1, "has_variants": 0}, "name")
 		b = new_buyer(F.so1.user)
 
 		def _order():
