@@ -8,9 +8,10 @@
         <button class="mw-ab in" id="mw-btn-in">Check In</button>
         <button class="mw-ab out" id="mw-btn-out" disabled>Check Out</button>
       </div>
-      <div class="mw-att-div"></div>
-      <div class="mw-att-lbl">Working Time</div>
-      <div class="mw-att-timer num" id="mw-timer">00:00:00</div>
+      <div class="mw-att-mid">
+        <div class="mw-att-lbl">Working Time</div>
+        <div class="mw-att-timer num" id="mw-timer">00:00:00</div>
+      </div>
       <div class="mw-att-info" id="mw-att-info" style="display:none">
         <span>Check In <b class="num" id="mw-in"></b></span>
         <span class="mw-pill dot" id="mw-geo"></span>
@@ -19,7 +20,7 @@
 
     <!-- days this month -->
     <section class="mw-card">
-      <div class="mw-h"><h3>Days This Month</h3><span class="mw-sub" id="mw-days-sub"></span></div>
+      <div class="mw-h"><h3>Days This Month</h3></div>
       <div class="mw-dtop">
         <div class="mw-donut">
           <svg viewBox="0 0 120 120" id="mw-donut" role="img"></svg>
@@ -50,9 +51,9 @@
         <span><i style="background:#d1d5db"></i>Holiday / Weekly Off</span>
         <span><i class="wide" style="background:linear-gradient(105deg,#ede9fe 0%,#ede9fe 38%,#d1fae5 62%,#d1fae5 100%)"></i>Half day: 1st half to 2nd half</span>
         <span><em class="bdg late">&#128340; Late</em>from shift start</span>
-        <span><em class="bdg geo">&#128205; Outside geo</em>punch outside geo-fence</span>
         <span class="ico" id="mw-lg-wfh"></span>
         <span class="ico" id="mw-lg-reg"></span>
+        <span class="ico" id="mw-lg-geo"></span>
       </div>
     </section>
 
@@ -60,20 +61,20 @@
     <section class="mw-counts mw-full num" id="mw-counts"></section>
 
     <!-- moments -->
-    <section class="mw-card mw-full">
+    <section class="mw-card mw-full mw-moments">
       <div class="mw-h"><h3>Moments at Alpino</h3><span class="mw-sub">This month</span></div>
       <div class="mw-two">
-        <div class="mw-col"><div class="mw-sh"><i style="background:#ec4899"></i>Upcoming Birthdays<span class="mw-pill" id="mw-bd-count"></span></div><div class="mw-list" id="mw-bd"></div></div>
-        <div class="mw-col"><div class="mw-sh"><i style="background:#6366f1"></i>Work Anniversaries<span class="mw-pill" id="mw-an-count"></span></div><div class="mw-list" id="mw-an"></div></div>
+        <div class="mw-col bd"><div class="mw-sh"><i style="background:#ec4899"></i>Upcoming Birthdays<span class="mw-pill" id="mw-bd-count"></span></div><div class="mw-list" id="mw-bd"></div></div>
+        <div class="mw-col an"><div class="mw-sh"><i style="background:#6366f1"></i>Work Anniversaries<span class="mw-pill" id="mw-an-count"></span></div><div class="mw-list" id="mw-an"></div></div>
       </div>
     </section>
 
     <!-- team pulse -->
-    <section class="mw-card mw-full">
+    <section class="mw-card mw-full mw-pulse">
       <div class="mw-h"><h3>Team Pulse</h3><span class="mw-sub">Today</span></div>
       <div class="mw-two">
-        <div class="mw-col"><div class="mw-sh"><i style="background:#f59e0b"></i>On Leave<span class="mw-pill" id="mw-pl-lv"></span></div><div class="mw-list" id="mw-onleave"></div></div>
-        <div class="mw-col"><div class="mw-sh"><i style="background:#10b981"></i>Work From Home<span class="mw-pill" id="mw-pl-wf"></span></div><div class="mw-list" id="mw-onwfh"></div></div>
+        <div class="mw-col lv"><div class="mw-sh"><i style="background:#f59e0b"></i>On Leave<span class="mw-pill" id="mw-pl-lv"></span></div><div class="mw-list" id="mw-onleave"></div></div>
+        <div class="mw-col wf"><div class="mw-sh"><i style="background:#10b981"></i>Work From Home<span class="mw-pill" id="mw-pl-wf"></span></div><div class="mw-list" id="mw-onwfh"></div></div>
       </div>
     </section>
 

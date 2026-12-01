@@ -30,7 +30,7 @@
 .mw-pill.red { background: var(--red-bg); color: var(--red); }
 
 /* today: the earlier Check In / Out card */
-.mw-att { padding: 24px; border: 1px solid #cfe5db; border-radius: 12px; background: #eaf7f1; min-width: 0; display: flex; flex-direction: column; }
+.mw-att { padding: 16px 20px 16px; border: 1px solid #cfe5db; border-radius: 12px; background: #eaf7f1; min-width: 0; display: flex; flex-direction: column; }
 .mw-att-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .mw-att-h h4 { margin: 0; font-size: 18px; font-weight: 600; color: #0f172a; }
 .mw-st { padding: 4px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
@@ -38,15 +38,16 @@
 .mw-st.out { background: #fee2e2; border-color: #fecaca; color: #7f1d1d; }
 .mw-st.error { background: #ffe8cc; border-color: #ffd2a6; color: #7c2d12; }
 .mw-st.leave { background: #f5f3ff; border-color: #ddd6fe; color: #5b21b6; }
-.mw-att-btns { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.mw-att-btns { display: flex; gap: 10px; flex-wrap: wrap; }
 .mw-ab { padding: 10px 18px; font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2; border-radius: 6px; border: 1px solid; cursor: pointer; }
 .mw-ab.in { background: #8fc9a7; border-color: #7dbf99; color: #0f172a; }
 .mw-ab.out { background: #e7a7a7; border-color: #dc9c9c; color: #4b1d1d; }
 .mw-ab[disabled] { opacity: .6; cursor: not-allowed; }
-.mw-att-div { height: 1px; background: #d6e9df; margin: 10px 0 12px; }
-.mw-att-lbl { font-size: 13px; color: #64748b; margin: 6px 0 4px; letter-spacing: .2px; }
-.mw-att-timer { font-size: 30px; font-weight: 700; color: #0f172a; letter-spacing: .6px; line-height: 1.2; }
-.mw-att-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: #64748b; }
+/* the timer takes the middle of the card; the check-in line sits at the bottom, level with the tiles beside it */
+.mw-att-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; border-top: 1px solid #d6e9df; margin-top: 16px; padding: 14px 0; }
+.mw-att-lbl { font-size: 13px; color: #64748b; margin: 0 0 4px; letter-spacing: .2px; }
+.mw-att-timer { font-size: 34px; font-weight: 700; color: #0f172a; letter-spacing: .6px; line-height: 1.2; }
+.mw-att-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 12px 14px; background: #fff; border: 1px solid #cfe5db; border-radius: 10px; font-size: 13px; color: #64748b; }
 .mw-att-info b { color: #0f172a; font-weight: 600; margin-left: 4px; }
 
 /* days this month */
@@ -61,7 +62,6 @@
 .mw-keys .k:last-child { border-bottom: 0; }
 .mw-keys .k i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .mw-keys .k b { margin-left: auto; font-weight: 600; } .mw-keys .k b small { font-weight: 400; color: var(--muted); font-size: 11.5px; margin-left: 2px; }
-.mw-keys .k span.p { width: 38px; text-align: right; color: var(--muted); font-size: 12px; }
 .mw-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: auto; }
 .mw-nc { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; min-width: 0; }
 .mw-nc .t { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -91,7 +91,6 @@
 .mw-day .tm { font-size: 9.5px; color: #6b7280; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .mw .bdg { font-size: 9px; padding: 1px 4px; border-radius: 4px; font-weight: 500; line-height: 1.4; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-style: normal; }
 .mw .bdg.late { background: #fef3c7; color: #92400e; }
-.mw .bdg.geo { background: #fce7f3; color: #9d174d; }
 .mw-legend { margin-top: 16px; font-size: 10px; color: #9ca3af; display: flex; flex-wrap: wrap; gap: 12px 16px; padding-top: 14px; border-top: 1px solid #f3f4f6; }
 .mw-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .mw-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
@@ -103,6 +102,19 @@
 .mw-counts .mw-nc { cursor: pointer; transition: box-shadow .15s; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
 .mw-counts .mw-nc .t { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .mw-counts .mw-nc:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
+/* below the calendar: soft light gradients, each card its own tint (same 135deg tint-to-white as the calendar) */
+.mw-counts .mw-nc:nth-child(6n+1) { background: linear-gradient(135deg, #e0f2fe, #f8fcff); border-color: #cfe6f7; }
+.mw-counts .mw-nc:nth-child(6n+2) { background: linear-gradient(135deg, #ede9fe, #fbfaff); border-color: #ddd6fe; }
+.mw-counts .mw-nc:nth-child(6n+3) { background: linear-gradient(135deg, #dcfce7, #f7fdf9); border-color: #c9efd6; }
+.mw-counts .mw-nc:nth-child(6n+4) { background: linear-gradient(135deg, #ffedd5, #fffaf5); border-color: #fbdcb8; }
+.mw-counts .mw-nc:nth-child(6n+5) { background: linear-gradient(135deg, #fce7f3, #fffafc); border-color: #f7cfe3; }
+.mw-counts .mw-nc:nth-child(6n+6) { background: linear-gradient(135deg, #e0e7ff, #f9faff); border-color: #cdd6fb; }
+.mw-moments { background: linear-gradient(135deg, #fdf4ff, #ffffff); border-color: #f0e3f5; }
+.mw-pulse { background: linear-gradient(135deg, #f0fdfa, #ffffff); border-color: #d9efe9; }
+.mw-col.bd { background: linear-gradient(135deg, #fdf2f8, #ffffff 70%); border-color: #f6d8e8; }
+.mw-col.an { background: linear-gradient(135deg, #eef2ff, #ffffff 70%); border-color: #dbe0fb; }
+.mw-col.lv { background: linear-gradient(135deg, #fffbeb, #ffffff 70%); border-color: #f6e6b8; }
+.mw-col.wf { background: linear-gradient(135deg, #ecfdf5, #ffffff 70%); border-color: #cdeedd; }
 .mw-empty { color: #9ca3af; font-size: 11px; padding: 4px 0; }
 
 /* moments, team pulse: the earlier two-column lists */

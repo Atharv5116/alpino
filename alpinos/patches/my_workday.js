@@ -23,6 +23,7 @@ const ICON = {
   holiday: circ("#e2e8f0", "#94a3b8", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#475569">H</text>'),
   wfh: circ("#dbeafe", "#93c5fd", '<path d="M3 7.5L7 4l4 3.5" stroke="#2563eb" stroke-width="1" stroke-linecap="round"/><path d="M4.5 7.5v3h2V9h1v1.5h2v-3" stroke="#2563eb" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>'),
   reg: circ("#cffafe", "#67e8f9", '<text x="7" y="10" text-anchor="middle" font-size="8.5" fill="#0e7490" font-weight="700">R</text>'),
+  geo: circ("#fce7f3", "#f9a8d4", '<path d="M7 3.1a2.4 2.4 0 0 0-2.4 2.4c0 1.8 2.4 4.5 2.4 4.5s2.4-2.7 2.4-4.5A2.4 2.4 0 0 0 7 3.1z" fill="#db2777"/><circle cx="7" cy="5.5" r="0.85" fill="#fff"/>'),
 };
 
 const todayKey = frappe.datetime.get_today();
@@ -546,11 +547,11 @@ function renderCalendar(days) {
     const late = it.late_coming && it.check_in;
     const icons = (look.wfh ? '<span title="Work From Home">' + ICON.wfh + "</span>" : "") +
       (look.reg ? '<span title="Regularized">' + ICON.reg + "</span>" : "") +
+      (it.out_of_geo ? '<span title="Punch outside the geo-fence">' + ICON.geo + "</span>" : "") +
       (look.icon ? ICON[look.icon] : '<span style="color:#9ca3af">—</span>');
     let body = "";
     if (it.holiday && !it.weekly_off && it.holiday_name) body += '<span class="nm">' + esc(it.holiday_name) + "</span>";
-    const badges = (late ? '<em class="bdg late">&#128340; Late ' + esc(hm(it.late_minutes)) + "</em>" : "") +
-      (it.out_of_geo ? '<em class="bdg geo">&#128205; Outside geo</em>' : "");
+    const badges = late ? '<em class="bdg late">&#128340; Late ' + esc(hm(it.late_minutes)) + "</em>" : "";
     if (badges) body += '<span class="bdgs">' + badges + "</span>";
     if (it.check_in || it.check_out) body += '<span class="tm">' + esc((hhmm(it.check_in) || "—") + " → " + (hhmm(it.check_out) || "—")) + "</span>";
     const cls = "mw-day" + (key === todayKey ? " today" : "") + (late ? " late" : "");
@@ -609,7 +610,6 @@ function renderDays(days, y, m) {
   }
   const parts = [["Present", c.present, "#2e9e5b"], ["Leave", c.leave, "#8b5cf6"], ["Work From Home", c.wfh, "#3b82f6"], ["Absent", c.absent, "#cc2929"], ["Remaining", c.remaining, "#d9d9d9"]];
   if (c.unmarked) parts.push(["Not marked", c.unmarked, "#b0b0b0"]);
-  q("#mw-days-sub").textContent = MONTHS[m - 1] + " " + y + ", by each day's shift";
   q("#mw-total").textContent = working;
   const svg = q("#mw-donut"), keys = q("#mw-keys"), NS = "http://www.w3.org/2000/svg";
   svg.innerHTML = ""; keys.innerHTML = "";
@@ -622,12 +622,12 @@ function renderDays(days, y, m) {
       const el = document.createElementNS(NS, "circle");
       el.setAttribute("class", "s"); el.setAttribute("cx", 60); el.setAttribute("cy", 60); el.setAttribute("r", r);
       el.setAttribute("stroke", p[2]); el.setAttribute("stroke-dasharray", Math.max(len - gap, 0.5) + " " + C); el.setAttribute("stroke-dashoffset", -at);
-      const t = document.createElementNS(NS, "title"); t.textContent = p[0] + ": " + p[1] + " of " + working + " days (" + Math.round((p[1] / working) * 100) + "%)";
+      const t = document.createElementNS(NS, "title"); t.textContent = p[0] + ": " + p[1] + " of " + working + " days";
       el.appendChild(t); svg.appendChild(el);
     }
     at += len;
     const k = document.createElement("div"); k.className = "k";
-    k.innerHTML = `<i style="background:${p[2]}"></i>${p[0]}<b>${p[1]}<small>${p[1] === 1 ? "day" : "days"}</small></b><span class="p">${working ? Math.round((p[1] / working) * 100) : 0}%</span>`;
+    k.innerHTML = `<i style="background:${p[2]}"></i>${p[0]}<b>${p[1]}<small>${p[1] === 1 ? "day" : "days"}</small></b>`;
     keys.appendChild(k);
   });
   q("#mw-avg").textContent = workedN ? hm(workedSum / workedN) : "0h";
@@ -638,6 +638,7 @@ function renderDays(days, y, m) {
 /* ------------------------------------------------------------------------ start */
 q("#mw-lg-wfh").innerHTML = ICON.wfh + "Work From Home";
 q("#mw-lg-reg").innerHTML = ICON.reg + "Regularized";
+q("#mw-lg-geo").innerHTML = ICON.geo + "Outside geo-fence";
 loadStatus();
 loadWorkday();
 loadMonth(parseInt(todayKey.slice(0, 4), 10), parseInt(todayKey.slice(5, 7), 10));
