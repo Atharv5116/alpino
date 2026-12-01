@@ -64,6 +64,8 @@ app_include_js = [
 	_asset("js/alpinos_page_controls.js"),
 	# Offline Sales: the Activity / Audit Trail panel and the Create New Buyer modal.
 	_asset("js/offline_sales.js"),
+	# Offline Sales: the Quotation's action dialogs, shared by its form and the Quotation page.
+	_asset("js/quotation_actions.js"),
 	# Changes(HP) #105: bulk Reject / Cancel on the Sales Order lists (System Manager).
 	_asset("js/so_bulk_actions.js"),
 	# Changes(HP) #51: the SI button of the Sales Order lists lists every part's invoice.
