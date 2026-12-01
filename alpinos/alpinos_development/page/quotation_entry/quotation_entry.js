@@ -1597,7 +1597,9 @@
 	.qe-tool .full { display: none; } .qe-tool .short { display: inline; }
 	.qe-tools { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 	.qe-tab { padding: 12px 12px; }
-	.qe-tools .qe-tool { justify-content: center; min-height: 40px; }
+	.qe-tools .qe-tool { justify-content: center; min-height: 40px; white-space: nowrap; padding-left: 6px; padding-right: 6px; gap: 4px; }
+	.qe input.form-control, .qe select.form-control, .qe .qe-sched-row input { height: 40px; }
+	.qe input[type="checkbox"] { width: 20px; height: 20px; }
 	.qe-flow .btn { flex: 1 1 calc(50% - 8px); min-height: 40px; }
 	.qe-card { padding: 12px; border-radius: var(--border-radius-md, 8px); }
 	.qe-cust { grid-template-columns: 1fr; grid-template-areas: "date" "status" "source" "customer" "ctype" "rso" "site" "gstin" "billing" "shipping" "remarks"; }

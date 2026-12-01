@@ -79,7 +79,10 @@ window.alpinos_offline = window.alpinos_offline || {};
 
 	ns.create_buyer = function (opts = {}) {
 		add_style();
-		frappe.xcall("alpinos.offline_sales.buyer_create.get_create_context").then((ctx) => {
+		// the POC tables below need the Buyer Master tables loaded; a screen that has not opened a
+		// Buyer Master yet (the Quotation page) would otherwise fail to draw the modal
+		const tables = new Promise((resolve) => frappe.model.with_doctype("Buyer Master", resolve));
+		Promise.all([frappe.xcall("alpinos.offline_sales.buyer_create.get_create_context"), tables]).then(([ctx]) => {
 			const defaults_text = (ctx.default_primary_pocs || [])
 				.map((p) => `${esc(p.employee_name)} (${esc(p.employee)})`)
 				.join(", ");
