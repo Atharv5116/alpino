@@ -598,7 +598,6 @@
 			const $p = this.pane("items").html(`
 				<div class="qe-card qe-entry" data-entry="items">
 					<div class="qe-card-h"><h4 class="qe-entry-title">${__("Add Item")}</h4></div>
-					<div class="qe-msg"></div>
 					<div class="qe-grid qe-grid-items">
 						<div class="qe-slot wide" data-s="sku"></div>
 						<div class="qe-slot wide" data-s="sku_name"></div>
@@ -608,11 +607,12 @@
 						<div class="qe-slot" data-s="sp"></div>
 						<div class="qe-slot" data-s="total"></div>
 					</div>
-					<div class="qe-box-note"></div>
 					<div class="qe-entry-btns">
 						<button class="btn btn-primary btn-sm qe-add">${__("Add Item")}</button>
 						<button class="btn btn-default btn-sm qe-cancel-edit">${__("Cancel")}</button>
 					</div>
+					<div class="qe-box-note"></div>
+					<div class="qe-msg"></div>
 				</div>
 				<div class="qe-card">
 					<div class="qe-card-h"><h4>${__("Order Items Summary")}</h4></div>
@@ -697,9 +697,10 @@
 
 		async on_item_sku(value) {
 			const e = this.entries.items;
-			this.msg("items", "");
+			// leaving the SKU box checks the same SKU again; that must not wipe the message just shown
 			const keep = e.data && e.data.item_code === value;
 			if (keep) return;
+			this.msg("items", "");
 			e.data = { item_code: value || "", qty: e.data ? e.data.qty : 0 };
 			e.box_note = "";
 			if (!value) {
@@ -719,7 +720,16 @@
 		// entry_line: line_values (the catalogue's MRP, Flat Discount %, Selling Price, GST) and the
 		// quantity after the buyer's box rule. `fresh` takes the catalogue values; otherwise only the
 		// box rule and the MRP choices are read (an existing line keeps its prices, as on the form).
-		async fetch_line(fresh) {
+		fetch_line(fresh) {
+			const e = this.entries.items;
+			const p = this.read_line(fresh);
+			e.busy = p;
+			return p.finally(() => {
+				if (e.busy === p) e.busy = null;
+			});
+		}
+
+		async read_line(fresh) {
 			const e = this.entries.items, d = e.data, seq = ++e.seq;
 			const entered = flt(d.qty);
 			const r = await frappe
@@ -794,7 +804,37 @@
 			this.item_entry_values();
 		}
 
-		add_item() {
+		// the value showing in a control, even when its change event has not run yet (Add clicked
+		// straight after typing)
+		typed(c) {
+			if (!c || !c.$input) return c ? c.get_value() : null;
+			const raw = c.get_input_value ? c.get_input_value() : c.$input.val();
+			return c.parse ? c.parse(raw) : raw;
+		}
+
+		async add_item() {
+			const e = this.entries.items;
+			if (e.adding) return;
+			e.adding = true;
+			try {
+				if (e.data.item_code) {
+					const q = Math.max(Math.round(flt(this.typed(e.c.qty))), 0);
+					if (q !== flt(e.data.qty)) await this.on_item_qty(q);
+					if (!this.price_locked) {
+						const f = this.typed(e.c.flat), sp = this.typed(e.c.sp);
+						if (f !== "" && f != null && flt(f) !== flt(e.data.custom_flat_discount)) this.on_item_flat(f);
+						if (sp !== "" && sp != null && flt(sp) !== flt(e.data.custom_selling_price)) this.on_item_sp(sp);
+					}
+				}
+				// the catalogue / box lookup still on its way decides the quantity and prices
+				while (e.busy) await e.busy;
+				this.add_item_now();
+			} finally {
+				e.adding = false;
+			}
+		}
+
+		add_item_now() {
 			const e = this.entries.items, d = e.data;
 			const fail = (m) => this.msg("items", m);
 			if (!this.doc.party_name) return fail(__("Select the Customer on the Customer Details tab first."));
@@ -941,7 +981,6 @@
 			$p.append(`
 				<div class="qe-card qe-entry" data-entry="${key}">
 					<div class="qe-card-h"><h4 class="qe-entry-title">${esc(cfg.add)}</h4></div>
-					<div class="qe-msg"></div>
 					<div class="qe-grid qe-grid-side">
 						<div class="qe-slot wide" data-s="sku"></div>
 						<div class="qe-slot wide" data-s="sku_name"></div>
@@ -952,6 +991,7 @@
 						<button class="btn btn-primary btn-sm qe-add">${esc(cfg.add)}</button>
 						<button class="btn btn-default btn-sm qe-cancel-edit">${__("Cancel")}</button>
 					</div>
+					<div class="qe-msg"></div>
 				</div>
 				<div class="qe-card qe-side-list">
 					<div class="qe-card-h"><h4>${esc(__("{0} Summary", [cfg.title]))}</h4></div>
@@ -1011,14 +1051,39 @@
 
 		async on_side_sku(key, value) {
 			const e = this.entries[key];
-			this.msg(key, "");
 			if (e.data.item_code === value) return;
+			this.msg(key, "");
 			e.data.item_code = value || "";
-			e.data.item_name = value ? (await frappe.db.get_value("Item", value, "item_name")).message.item_name : "";
+			const d = e.data;
+			const p = value ? frappe.db.get_value("Item", value, "item_name") : Promise.resolve(null);
+			e.busy = p;
+			const r = await p.catch(() => null);
+			if (e.busy === p) e.busy = null;
+			if (e.data !== d) return;
+			d.item_name = r && r.message ? r.message.item_name : "";
 			this.side_values(key);
 		}
 
-		add_side(key) {
+		async add_side(key) {
+			const cfg = SIDE[key], e = this.entries[key];
+			if (e.adding) return;
+			e.adding = true;
+			try {
+				// what is typed, even before the boxes' change events have run
+				const q = this.typed(e.c.qty);
+				e.data.qty = flt(q);
+				cfg.extra.forEach((f) => {
+					const v = this.typed(e.c[f.fieldname]);
+					if (v != null) e.data[f.fieldname] = v || "";
+				});
+				while (e.busy) await e.busy;
+				this.add_side_now(key);
+			} finally {
+				e.adding = false;
+			}
+		}
+
+		add_side_now(key) {
 			const cfg = SIDE[key], e = this.entries[key], d = e.data;
 			const fail = (m) => this.msg(key, m);
 			if (!d.item_code) return fail(__("Select the SKU."));
@@ -1541,6 +1606,8 @@
 .qe-entry-btns { display: flex; gap: 8px; margin-top: 4px; }
 .qe-alert { padding: 8px 12px; border-radius: var(--border-radius, 6px); background: var(--red-50, #fff5f5); color: var(--red-700, #c53030); font-size: var(--text-sm, 13px); margin-bottom: 10px; }
 .qe-box-note:empty { display: none; }
+.qe-entry .qe-box-note .qe-info { margin: 10px 0 0; }
+.qe-entry .qe-msg .qe-alert { margin: 10px 0 0; }
 .qe-info { display: inline-block; padding: 6px 10px; border-radius: var(--border-radius, 6px); background: var(--blue-50, #f0f8ff); color: var(--blue-700, #2b6cb0); font-size: var(--text-sm, 12px); margin-bottom: 8px; }
 .qe-table-wrap { overflow-x: auto; }
 .qe-tbl { width: 100%; border-collapse: collapse; font-size: var(--text-md, 13px); }
