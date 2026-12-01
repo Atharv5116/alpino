@@ -91,10 +91,11 @@ def _run():
 	check("Item Name is typed in: required, editable, unique, printed", item_name_field)
 
 	def perms():
+		# the rows the app ships (DocPerm); a site's Role Permission Manager rows (Custom DocPerm) override
+		# them on that site and are left alone (UAT has its own since 24 Nov, prod has none)
 		rows = {
 			p.role: {k for k in ("read", "write", "create", "delete", "submit") if p.get(k)}
-			for p in frappe.get_meta(DT).permissions
-			if not p.permlevel
+			for p in frappe.get_all("DocPerm", filters={"parent": DT, "permlevel": 0}, fields=["*"])
 		}
 		want = {
 			"System Manager": {"read", "write", "create", "delete", "submit"},
@@ -103,7 +104,7 @@ def _run():
 		}
 		_assert(rows == want, f"{rows}")
 
-	check("permissions as built on prod: System Manager, Warehouse Admin, Accounts Manager", perms)
+	check("shipped permissions as built on prod: System Manager, Warehouse Admin, Accounts Manager", perms)
 
 	def needs_name():
 		_raises(lambda: frappe.get_doc({"doctype": DT, "sku": "NID-1"}).insert(), "Item Name")
