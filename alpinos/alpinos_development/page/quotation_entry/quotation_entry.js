@@ -1251,7 +1251,12 @@
 					<div class="qe-sumrows">
 						<div><span>${__("Quotation Grand Total")}</span><b>${money(this.rows("items").length ? flt(d.grand_total) : 0)}</b></div>
 						<div><span>${__("Total Received")}</span><b>${money(d.custom_total_received)}</b></div>
-						<div><span>${__("Total Pending")}</span><b>${money(d.custom_total_pending)}</b></div>
+						<div><span>${__("Total Pending")}</span><b>${money(
+							// the server works this out on save; until then show what the save will give
+							this.is_new || this.dirty
+								? Math.max((this.rows("items").length ? flt(d.grand_total) : 0) - flt(d.custom_total_received), 0)
+								: d.custom_total_pending
+						)}</b></div>
 						<div><span>${__("Payment Status")}</span><b>${d.custom_payment_status ? `<span class="indicator-pill ${PAY_COLORS[d.custom_payment_status] || "gray"}">${esc(__(d.custom_payment_status))}</span>` : "&mdash;"}</b></div>
 						<div><span>${__("SO Eligibility")}</span><b>${esc(__(d.custom_so_eligibility || "")) || "&mdash;"}</b></div>
 						<div><span>${__("Payment Process")}</span><b>${esc(__(d.custom_payment_process || "")) || "&mdash;"}</b></div>
@@ -1608,7 +1613,7 @@
 	.qe-tbl td::before { content: attr(data-label); color: var(--text-muted); font-size: var(--text-xs, 11px); }
 	.qe-tbl td:nth-child(2), .qe-tbl td:nth-child(3) { grid-column: 1 / -1; }
 	.qe-tbl td.idx { display: none; }
-	.qe-tbl td.act { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-color); margin-top: 2px; }
+	.qe-tbl td.act { grid-column: 1 / -1; width: auto; flex-direction: row; justify-content: flex-end; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-color); margin-top: 2px; }
 	.qe-tbl td.act::before { content: none; }
 	.qe-tbl td.act .btn { min-height: 36px; padding: 4px 12px; }
 	.qe-totals { align-items: stretch; }
