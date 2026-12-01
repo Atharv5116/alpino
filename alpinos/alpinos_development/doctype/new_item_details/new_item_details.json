@@ -1,0 +1,202 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "field:item_name",
+ "creation": "2026-12-01 20:15:34.420179",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_break_xfoi",
+  "item_name",
+  "sku",
+  "sequence",
+  "sku_no",
+  "color",
+  "color_similar_to_item",
+  "customer_section",
+  "allowed_customer_types",
+  "packaging_and_inventory_details_section",
+  "units_per_box_uom",
+  "valuation_rate",
+  "accounts_and_taxation_details_section",
+  "hsn_code",
+  "tally_sku",
+  "tally_item_name",
+  "gst_",
+  "amended_from",
+  "completion_status_section",
+  "item_details_completed",
+  "accounts_details_completed"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_break_xfoi",
+   "fieldtype": "Section Break",
+   "label": "Basic Item Details"
+  },
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item Name",
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "sku",
+   "fieldtype": "Data",
+   "label": "SKU"
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  },
+  {
+   "fieldname": "sku_no",
+   "fieldtype": "Int",
+   "label": "SKU No."
+  },
+  {
+   "fieldname": "color",
+   "fieldtype": "Color",
+   "label": "Color"
+  },
+  {
+   "fieldname": "color_similar_to_item",
+   "fieldtype": "Link",
+   "label": "Color Similar to Item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "customer_section",
+   "fieldtype": "Section Break",
+   "label": "Customer"
+  },
+  {
+   "fieldname": "allowed_customer_types",
+   "fieldtype": "Data",
+   "label": "Allowed Customer Types"
+  },
+  {
+   "fieldname": "packaging_and_inventory_details_section",
+   "fieldtype": "Section Break",
+   "label": "Packaging and Inventory Details"
+  },
+  {
+   "fieldname": "units_per_box_uom",
+   "fieldtype": "Int",
+   "label": "Units per Box (UOM)"
+  },
+  {
+   "fieldname": "valuation_rate",
+   "fieldtype": "Int",
+   "label": "Valuation Rate"
+  },
+  {
+   "fieldname": "accounts_and_taxation_details_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts and Taxation Details"
+  },
+  {
+   "fieldname": "hsn_code",
+   "fieldtype": "Data",
+   "label": "HSN Code"
+  },
+  {
+   "fieldname": "tally_sku",
+   "fieldtype": "Data",
+   "label": "Tally SKU"
+  },
+  {
+   "fieldname": "tally_item_name",
+   "fieldtype": "Data",
+   "label": "Tally Item Name"
+  },
+  {
+   "fieldname": "gst_",
+   "fieldtype": "Percent",
+   "label": "GST %"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "New Item Details",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "completion_status_section",
+   "fieldtype": "Section Break",
+   "label": "Completion Status"
+  },
+  {
+   "default": "0",
+   "fieldname": "item_details_completed",
+   "fieldtype": "Check",
+   "label": "Item Details Completed"
+  },
+  {
+   "default": "0",
+   "fieldname": "accounts_details_completed",
+   "fieldtype": "Check",
+   "label": "Accounts Details Completed"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-01 20:22:52.857149",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "New Item Details",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Warehouse Admin",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
