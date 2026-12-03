@@ -6,24 +6,24 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 // working hours, a half day fades from the first half's colour into the second's, and WFH /
 // regularized days carry a symbol instead of a colour of their own.
 const TINT = {
-  full: ["#ecfdf5", "#a7f3d0"], short: ["#fff3e0", "#ffb74d"], absent: ["#fef2f2", "#fca5a5"],
-  leave: ["#f5f3ff", "#ddd6fe"], holiday: ["#f1f5f9", "#cbd5e1"], none: ["#f9fafb", "#e5e7eb"],
+  full: ["#f1f8f4", "#cbe2d4"], short: ["#fcf6ec", "#e8d2ac"], absent: ["#fcf2f2", "#eac7c7"],
+  leave: ["#f5f3fb", "#dad3ee"], holiday: ["#f5f6f8", "#dfe3e8"], none: ["#fafafa", "#e7e8ea"],
 };
 // a WFH half is a working half
-const HALF_TINT = { present: "#d1fae5", wfh: "#d1fae5", absent: "#fee2e2", leave: "#ede9fe", open: "#f3f4f6" };
+const HALF_TINT = { present: "#dceee2", wfh: "#dceee2", absent: "#f4dddd", leave: "#e5e0f3", open: "#eef0f2" };
 function circ(fill, stroke, inner) {
   return '<svg viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="6.5" fill="' + fill + '" stroke="' + stroke + '" stroke-width="0.8"/>' + inner + "</svg>";
 }
 const ICON = {
-  full: circ("#e2e8f0", "#94a3b8", '<path d="M4 7l2 2 4-4" stroke="#16a34a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'),
-  short: circ("#ffedd5", "#fdba74", '<text x="7" y="10.5" text-anchor="middle" font-size="8" fill="#c2410c" font-weight="700">!</text>'),
-  absent: circ("#fee2e2", "#fca5a5", '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5" stroke="#dc2626" stroke-width="1.4" stroke-linecap="round"/>'),
-  half: circ("#fef9c3", "#fde047", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#854d0e">½</text>'),
-  leave: circ("#ede9fe", "#c4b5fd", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#6d28d9">L</text>'),
-  holiday: circ("#e2e8f0", "#94a3b8", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#475569">H</text>'),
-  wfh: circ("#dbeafe", "#93c5fd", '<path d="M3 7.5L7 4l4 3.5" stroke="#2563eb" stroke-width="1" stroke-linecap="round"/><path d="M4.5 7.5v3h2V9h1v1.5h2v-3" stroke="#2563eb" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>'),
-  reg: circ("#cffafe", "#67e8f9", '<text x="7" y="10" text-anchor="middle" font-size="8.5" fill="#0e7490" font-weight="700">R</text>'),
-  geo: circ("#fce7f3", "#f9a8d4", '<path d="M7 3.1a2.4 2.4 0 0 0-2.4 2.4c0 1.8 2.4 4.5 2.4 4.5s2.4-2.7 2.4-4.5A2.4 2.4 0 0 0 7 3.1z" fill="#db2777"/><circle cx="7" cy="5.5" r="0.85" fill="#fff"/>'),
+  full: circ("#eef2f5", "#b3bdc8", '<path d="M4 7l2 2 4-4" stroke="#2f8656" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'),
+  short: circ("#faeedd", "#e0bb86", '<text x="7" y="10.5" text-anchor="middle" font-size="8" fill="#a35a16" font-weight="700">!</text>'),
+  absent: circ("#f7e3e3", "#dcaaaa", '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5" stroke="#b0433d" stroke-width="1.4" stroke-linecap="round"/>'),
+  half: circ("#f7f0d6", "#d9c47a", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#6f5714">½</text>'),
+  leave: circ("#ece8f6", "#c2b8e2", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#55479a">L</text>'),
+  holiday: circ("#eef1f4", "#b3bdc8", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#55606d">H</text>'),
+  wfh: circ("#e3eaf6", "#a8bddf", '<path d="M3 7.5L7 4l4 3.5" stroke="#3a63a3" stroke-width="1" stroke-linecap="round"/><path d="M4.5 7.5v3h2V9h1v1.5h2v-3" stroke="#3a63a3" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>'),
+  reg: circ("#e1f0f1", "#94c7ce", '<text x="7" y="10" text-anchor="middle" font-size="8.5" fill="#246e78" font-weight="700">R</text>'),
+  geo: circ("#f6e6ed", "#dbaac0", '<path d="M7 3.1a2.4 2.4 0 0 0-2.4 2.4c0 1.8 2.4 4.5 2.4 4.5s2.4-2.7 2.4-4.5A2.4 2.4 0 0 0 7 3.1z" fill="#a8436f"/><circle cx="7" cy="5.5" r="0.85" fill="#fff"/>'),
 };
 
 const todayKey = frappe.datetime.get_today();
@@ -540,7 +540,7 @@ function renderCalendar(days) {
     let style;
     if (look.half) {
       const a = HALF_TINT[it.halves[0].kind] || HALF_TINT.open, b = HALF_TINT[it.halves[1].kind] || HALF_TINT.open;
-      style = "background:linear-gradient(105deg," + a + " 0%," + a + " 38%," + b + " 62%," + b + " 100%);border-color:#d1d5db";
+      style = "background:linear-gradient(105deg," + a + " 0%," + a + " 38%," + b + " 62%," + b + " 100%);border-color:#dce0e5";
     } else {
       style = "background:" + TINT[look.tint][0] + ";border-color:" + TINT[look.tint][1];
     }
@@ -548,7 +548,7 @@ function renderCalendar(days) {
     const icons = (look.wfh ? '<span title="Work From Home">' + ICON.wfh + "</span>" : "") +
       (look.reg ? '<span title="Regularized">' + ICON.reg + "</span>" : "") +
       (it.out_of_geo ? '<span title="Punch outside the geo-fence">' + ICON.geo + "</span>" : "") +
-      (look.icon ? ICON[look.icon] : '<span style="color:#9ca3af">—</span>');
+      (look.icon ? ICON[look.icon] : '<span style="color:#a3a9b1">—</span>');
     let body = "";
     if (it.holiday && !it.weekly_off && it.holiday_name) body += '<span class="nm">' + esc(it.holiday_name) + "</span>";
     const badges = late ? '<em class="bdg late">&#128340; Late ' + esc(hm(it.late_minutes)) + "</em>" : "";
@@ -608,8 +608,8 @@ function renderDays(days, y, m) {
     }
     if (it.late_coming) { if ((it.late_minutes || 0) < 30) late15++; else late30++; }
   }
-  const parts = [["Present", c.present, "#2e9e5b"], ["Leave", c.leave, "#8b5cf6"], ["Work From Home", c.wfh, "#3b82f6"], ["Absent", c.absent, "#cc2929"], ["Remaining", c.remaining, "#d9d9d9"]];
-  if (c.unmarked) parts.push(["Not marked", c.unmarked, "#b0b0b0"]);
+  const parts = [["Present", c.present, "#3b8a60"], ["Leave", c.leave, "#7f6fbf"], ["Work From Home", c.wfh, "#4d7bbd"], ["Absent", c.absent, "#bd514c"], ["Remaining", c.remaining, "#e1e4e8"]];
+  if (c.unmarked) parts.push(["Not marked", c.unmarked, "#b7bcc3"]);
   q("#mw-total").textContent = working;
   const svg = q("#mw-donut"), keys = q("#mw-keys"), NS = "http://www.w3.org/2000/svg";
   svg.innerHTML = ""; keys.innerHTML = "";
