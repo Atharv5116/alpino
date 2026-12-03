@@ -59,7 +59,6 @@ function ampm(t) {
 function keyOf(y, m, d) { return y + "-" + pad2(m) + "-" + pad2(d); }
 function dmy(key) { return key ? key.slice(8, 10) + "-" + key.slice(5, 7) + "-" + key.slice(0, 4) : ""; }
 function dayLabel(key) { const p = key.split("-"); return parseInt(p[2], 10) + " " + MON[parseInt(p[1], 10) - 1]; }
-function shiftText(o) { return o && o.shift ? o.shift + " Shift" + (o.shift_start ? ", " + ampm(o.shift_start) + " to " + ampm(o.shift_end) : "") : ""; }
 function leaveName(t) { return /leave|off/i.test(t || "") ? t : (t || "") + " Leave"; }
 
 /* ------------------------------------------------------------------ check in / out
@@ -513,20 +512,19 @@ function dayLook(it, key) {
   return look;
 }
 
+// The day's hover text carries only what the earlier calendar showed (Hetvi 3 Dec): date, status,
+// In / Out, hours worked, and the short flags Work From Home, Late, Early Out, Out of Geo.
 function tooltip(it, key, look) {
-  const parts = [key, look.half ? "Half day" : (it.status || "Not marked")];
-  if (it.check_in || it.check_out) parts.push("In: " + (hhmm(it.check_in) || "—") + " Out: " + (hhmm(it.check_out) || "—"));
-  if (it.worked_minutes != null) parts.push(hm(it.worked_minutes) + " worked" + (it.required_minutes ? " of " + hm(it.required_minutes) : ""));
-  const extra = [];
-  if (look.half) extra.push("First half: " + it.halves[0].label + ", Second half: " + it.halves[1].label);
-  else if (it.status === "On Leave" && it.leave_type) extra.push(leaveName(it.leave_type));
-  if (it.wfh) extra.push("Work From Home" + (it.wfh_half ? " (half day)" : ""));
-  if (it.regularized) extra.push("Regularized");
-  if (it.late_coming && it.check_in) extra.push("Late " + hm(it.late_minutes) + " after shift start");
-  if (it.out_of_geo) extra.push("Punch outside the geo-fence" + (it.geo_reason ? " (" + it.geo_reason + ")" : ""));
-  if (it.holiday) extra.push(it.weekly_off ? "Weekly Off" : (it.holiday_name || "Holiday"));
-  if (it.shift) extra.push(shiftText(it));
-  return parts.join(" — ") + (extra.length ? " — " + extra.join(". ") + "." : "");
+  const parts = [key, look.half ? "Half Day" : (it.status || "Not Marked"),
+    "In: " + (hhmm(it.check_in) || "—") + " Out: " + (hhmm(it.check_out) || "—")];
+  if (it.worked_minutes != null && it.worked_minutes >= 0) parts.push(hm(it.worked_minutes) + " worked");
+  const flags = [];
+  if (it.wfh) flags.push("Work From Home");
+  if (it.late_coming && it.check_in) flags.push("Late");
+  if (it.check_out && shortHours(it, key)) flags.push("Early Out");
+  if (it.out_of_geo) flags.push("Out of Geo");
+  if (flags.length) parts.push(flags.join(", "));
+  return parts.join(" — ");
 }
 
 function renderCalendar(days) {
