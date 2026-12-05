@@ -370,13 +370,38 @@ def price(customer, item_code, qty=0):
 	return {"mrp": mrp, "flat_discount": flat, "selling_price": selling, "amount": flt(cint(qty) * selling, 2)}
 
 
-def _priced_rows(buyer, rows):
-	"""Validated, server-priced rows: [{item_code, item_name, qty, mrp, flat_discount, selling_price, amount}]."""
+def _site_of(buyer, billing_address):
+	"""The Site of the billing address picked on the page ('' when the buyer has none)."""
+	if not billing_address:
+		return ""
+	billing, _shipping = _addresses(buyer)
+	return next((b["site"] for b in billing if b["address"] == billing_address), "")
+
+
+def _box_note(entered, final, factor, mode):
+	if final == entered:
+		return ""
+	return _("{0} rounded {1} to {2} ({3} boxes of {4}).").format(
+		cint(entered), _("up") if mode == "up" else _("down"), cint(final), cint(round(final / factor)), cint(factor)
+	)
+
+
+def _priced_rows(buyer, rows, site=None):
+	"""Validated, server-priced rows: [{item_code, item_name, qty, mrp, flat_discount, selling_price, amount}].
+
+	Changes(HP) #137: the quantity follows the buyer's box rule, as on the Quotation page
+	(quotation_page.boxed_qty): Round Up / Round Down of the Customer Type takes it to whole boxes
+	of the SKU's Box UOM, Box Conversion Exclusion keeps it as entered. The row carries the
+	quantity as entered and a note when it was changed."""
+	from alpinos.offline_sales.quotation_page import boxed_qty
+	from alpinos.sales_order_api import get_box_conversion_factor, get_box_rounding_mode
+
 	wanted = [r for r in (rows or []) if (r.get("item_code") or "").strip()]
 	if not wanted:
 		frappe.throw(_(MSG_NO_PRODUCTS))
 	codes = list({r["item_code"].strip() for r in wanted})
 	allowed = {i.item_code: i for i in visible_items(buyer, names=codes, limit=len(codes) or 1)}
+	mode = get_box_rounding_mode(buyer.customer, site or None, buyer.get("customer_type"))
 	out = []
 	for r in wanted:
 		code = r["item_code"].strip()
@@ -386,9 +411,22 @@ def _priced_rows(buyer, rows):
 		qty = flt(raw)
 		if qty <= 0 or qty != cint(qty):
 			frappe.throw(_("Quantity for SKU [{0}] must be greater than zero.").format(code))
-		p = price(buyer.customer, code, cint(qty))
+		entered = cint(qty)
+		factor = flt(get_box_conversion_factor(code, strict=1))
+		final = boxed_qty(entered, factor, mode)
+		if final <= 0:
+			frappe.throw(
+				_("SKU [{0}]: Quantity {1} is less than one box of {2} units, so rounding down leaves nothing. Enter at least {2}.").format(
+					code, entered, cint(factor)
+				)
+			)
+		final = cint(final) if flt(final) == cint(final) else flt(final, 3)
+		p = price(buyer.customer, code, final)
 		# Changes(HP) #123: the row keeps its Product Image, also when a submitted request is reopened
-		out.append(dict(item_code=code, item_name=allowed[code].item_name, image=allowed[code].get("image"), qty=cint(qty), **p))
+		out.append(dict(
+			item_code=code, item_name=allowed[code].item_name, image=allowed[code].get("image"), qty=final,
+			entered_qty=entered, box_note=_box_note(entered, final, factor, mode), **p,
+		))
 	return out
 
 
@@ -405,12 +443,12 @@ def search_products(token, txt=""):
 
 @frappe.whitelist(allow_guest=True)
 @rate_limit(limit=_GUEST_LIMIT, seconds=_GUEST_WINDOW)
-def quote_rows(token, rows):
+def quote_rows(token, rows, billing_address=None):
 	"""Prices and totals for the rows on the page (display only; submit recomputes)."""
 	buyer = _guest(token)
 	rows = frappe.parse_json(rows) if isinstance(rows, str) else rows
 	with _AsSystem():
-		priced = _priced_rows(buyer, rows)
+		priced = _priced_rows(buyer, rows, _site_of(buyer, billing_address))
 		sub = flt(sum(r["amount"] for r in priced), 2)
 		return {"rows": priced, "sub_total": sub, "net_total": sub}
 
@@ -494,8 +532,8 @@ def submit_request(token, data):
 	buyer = _guest(token)
 	data = frappe.parse_json(data) if isinstance(data, str) else (data or {})
 	with _AsSystem():
-		rows = _priced_rows(buyer, data.get("rows"))
 		header = _header(buyer, data)
+		rows = _priced_rows(buyer, data.get("rows"), header["site"])
 		from frappe.model.naming import make_autoname
 
 		bor = make_autoname(BOR_SERIES)
@@ -569,8 +607,8 @@ def update_request(token, bor, data):
 	with _AsSystem():
 		qtn = _own_draft(buyer, bor)
 		before = _request_values(qtn)
-		rows = _priced_rows(buyer, data.get("rows"))
 		header = _header(buyer, data)
+		rows = _priced_rows(buyer, data.get("rows"), header["site"])
 		_apply(qtn, buyer, header, rows)
 		qtn.flags.ignore_permissions = True
 		qtn.flags.from_order_portal = True

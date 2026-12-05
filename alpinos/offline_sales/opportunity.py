@@ -898,7 +898,8 @@ def address_query(doctype, txt, searchfield, start, page_len, filters):
 	for r in rows:
 		# Changes(HP) #126: the whole address under each option, not only its name
 		text = full_address_line(r)
-		if txt and txt not in (r.name + " " + text).lower():
+		# the Site Name still finds its address, though it is no longer shown in the line (#134)
+		if txt and txt not in (r.name + " " + cstr(r.get("custom_site_name")) + " " + text).lower():
 			continue
 		out.append((r.name, text))
 	return out[cint(start) : cint(start) + cint(page_len or 20)]
@@ -914,9 +915,12 @@ def _address_fields():
 
 
 def full_address_line(r):
-	"""One line: Site, Address Line 1, Line 2, City, State - PIN, GSTIN."""
+	"""One line: Address Line 1, Line 2, City, State - PIN, GSTIN.
+
+	Changes(HP) #134: the Site Name is not put in front of the address any more (it is the
+	Quotation's own Site Name field); the address starts with the address itself."""
 	place = " - ".join(v for v in (cstr(r.get("state")).strip(), cstr(r.get("pincode")).strip()) if v)
-	parts = [r.get("custom_site_name"), r.get("address_line1"), r.get("address_line2"), r.get("city"), place]
+	parts = [r.get("address_line1"), r.get("address_line2"), r.get("city"), place]
 	text = ", ".join(cstr(v).strip() for v in parts if cstr(v).strip())
 	if cstr(r.get("gstin")).strip():
 		text += f" | GSTIN {cstr(r.get('gstin')).strip()}"

@@ -48,6 +48,9 @@ def check_duplicate(gst_type, gst_no=None, pan_no=None, customer_business_name=N
 	"""The modal's live duplicate check (3.1.1): the message, or None."""
 	# company-scope: n/a (Buyer Master has no company)
 	frappe.has_permission("Buyer Master", "create", throw=True)
+	same = buyer_rules.find_same_gst_and_name(gst_no, customer_business_name) if gst_type == "Registered Business" else None
+	if same:  # Changes(HP) #131
+		return {"message": buyer_rules.same_gst_and_name_message(same), "buyer": same.name, "status": same.buyer_status, "html": 1}
 	row = buyer_rules.find_duplicate(gst_type, gst_no, pan_no, customer_business_name)
 	return {"message": buyer_rules.duplicate_message(row), "buyer": row.name, "status": row.buyer_status} if row else None
 

@@ -378,7 +378,63 @@ def duplicate_message(row):
 	)
 
 
+def _name_key(value):
+	return re.sub(r"\s+", " ", cstr(value)).strip().lower()
+
+
+def find_same_gst_and_name(gst_no, business_name, exclude=None):
+	"""Changes(HP) #131: an existing buyer with the same GST Number AND the same Customer Name.
+
+	Unlike find_duplicate there is no family exception: a parent's site is not created as a
+	second Buyer Master with the parent's GSTIN and name (it is a Site Name address on the
+	buyer). A Cancelled buyer never counts. Case and repeated spaces in the name are ignored."""
+	gst, name = cstr(gst_no).strip().upper(), _name_key(business_name)
+	if not gst or not name:
+		return None
+	rows = frappe.db.sql(
+		"""
+		SELECT bm.name, bm.customer_business_name, bm.buyer_status
+		FROM `tabBuyer Master` bm
+		WHERE UPPER(TRIM(IFNULL(bm.gst_no, ''))) = %(g)s
+			AND LOWER(TRIM(REGEXP_REPLACE(IFNULL(bm.customer_business_name, ''), '[[:space:]]+', ' '))) = %(n)s
+			AND bm.name != %(ex)s
+			AND IFNULL(bm.buyer_status, '') != %(cancelled)s
+		ORDER BY bm.creation ASC
+		LIMIT 1
+		""",
+		{"g": gst, "n": name, "ex": exclude or "", "cancelled": CANCELLED},
+		as_dict=True,
+	)
+	if not rows:
+		return None
+	row = rows[0]
+	row.buyer_status = status_of(row.buyer_status)
+	return row
+
+
+def same_gst_and_name_message(row):
+	from frappe.utils import get_link_to_form
+
+	return _("Buyer already exists with the same GST Number and Customer Name. Existing Buyer Master: {0}.").format(
+		get_link_to_form("Buyer Master", row.name)
+	)
+
+
+def validate_same_gst_and_name(doc, before=None):
+	"""#131: checked when a buyer is created, or when its GST No or Customer Name is changed (an
+	old pair saved before this rule is left as it is until someone edits it)."""
+	if before is not None and (
+		cstr(before.get("gst_no")).strip().upper() == cstr(doc.get("gst_no")).strip().upper()
+		and _name_key(before.get("customer_business_name")) == _name_key(doc.get("customer_business_name"))
+	):
+		return
+	row = find_same_gst_and_name(doc.get("gst_no"), doc.get("customer_business_name"), None if doc.is_new() else doc.name)
+	if row:
+		frappe.throw(same_gst_and_name_message(row), title=_("Duplicate Buyer"))
+
+
 def validate_duplicate(doc, before=None):
+	validate_same_gst_and_name(doc, before)
 	field, value = _identifier(doc.get("gst_type"), doc.get("gst_no"), doc.get("pan_no"), doc.get("customer_business_name"))
 	if not field or not value:
 		return

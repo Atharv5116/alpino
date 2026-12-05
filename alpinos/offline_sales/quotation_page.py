@@ -83,6 +83,20 @@ def entry_line(party_name, item_code, qty=0, mrp=None, site_name=None, order_typ
 
 
 @frappe.whitelist()
+def item_images(item_codes):
+	"""Changes(HP) #133: the Item Master's Image for SKUs shown on the Quotation page."""
+	# company-scope: n/a (Item is GLOBAL; only its image path is returned)
+	if not (frappe.has_permission("Quotation", "read") or frappe.has_permission("Quotation", "create")):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	codes = frappe.parse_json(item_codes) if isinstance(item_codes, str) else item_codes
+	codes = [c for c in (codes or []) if c and isinstance(c, str)][:200]
+	if not codes:
+		return {}
+	rows = frappe.get_all("Item", filters={"name": ("in", codes)}, fields=["name", "image"])
+	return {r.name: r.image or "" for r in rows}
+
+
+@frappe.whitelist()
 def billing_gstin(party_name, site_name=None):
 	"""The Billing GSTIN the save will store (quotation.billing_gstin), for the page before a save."""
 	# company-scope: n/a (Buyer Master has no company; the caller's read permission is checked)

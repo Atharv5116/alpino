@@ -632,6 +632,7 @@
 				},
 				(v) => this.on_item_sku(v)
 			);
+			this.with_thumbs(e.c.sku);
 			e.c.mrp = this.control(slot("mrp"), { fieldtype: "Select", fieldname: "custom_mrp", label: __("MRP"), options: [""] }, (v) => this.on_item_mrp(v));
 			e.c.qty = this.control(slot("qty"), { fieldtype: "Float", fieldname: "qty", label: __("Quantity"), reqd: 1, precision: 0 }, (v) => this.on_item_qty(v));
 			e.c.flat = this.control(slot("flat"), { fieldtype: "Percent", fieldname: "custom_flat_discount", label: __("Flat Discount %") }, (v) => this.on_item_flat(v));
@@ -887,6 +888,7 @@
 			const cur = this.doc.currency || "INR";
 			const rows = this.rows("items");
 			const cols = [
+				[__("Image"), (r) => this.thumb(r.item_code), "img"],
 				[__("SKU"), (r) => `<b>${esc(r.item_code)}</b>`],
 				[__("SKU Name"), (r) => esc(r.item_name || "")],
 				[__("MRP"), (r) => esc(format_currency(r.custom_mrp, cur)), "num"],
@@ -1155,6 +1157,66 @@
 		// ------------------------------------------------------------------ shared list rendering
 
 		// a table on a wide screen, one card per row on a phone (the CSS turns rows into cards)
+		// ------------------------------------------------------------------ item images (#133)
+		// Changes(HP) #133: the Item Master's Image beside the SKU, in the Order Items SKU list and
+		// the Order Items Summary (the PDF has it in its own template). Looked up once per SKU.
+
+		thumb(code) {
+			if (!code) return "";
+			this.images = this.images || {};
+			const src = this.images[code];
+			if (src === undefined) this.load_images([code]);
+			return `<span class="qe-thumb" data-img-code="${esc(code)}">${src ? this.img_tag(src) : ""}</span>`;
+		}
+
+		// a file missing on the server leaves the empty frame, not a broken-image icon
+		img_tag(src) {
+			return `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`;
+		}
+
+		load_images(codes) {
+			this.images = this.images || {};
+			this._img_wait = this._img_wait || new Set();
+			codes.forEach((c) => {
+				if (c && this.images[c] === undefined) {
+					this.images[c] = null; // asked for, not back yet
+					this._img_wait.add(c);
+				}
+			});
+			clearTimeout(this._img_timer);
+			this._img_timer = setTimeout(() => {
+				const want = [...this._img_wait];
+				this._img_wait.clear();
+				if (!want.length) return;
+				frappe
+					.xcall(PG + "item_images", { item_codes: want })
+					.then((found) => {
+						want.forEach((c) => {
+							this.images[c] = (found && found[c]) || "";
+							if (!this.images[c]) return;
+							const html = this.img_tag(this.images[c]);
+							document.querySelectorAll(`.qe-thumb[data-img-code="${CSS.escape(c)}"]`).forEach((el) => (el.innerHTML = html));
+						});
+					})
+					.catch(() => want.forEach((c) => (this.images[c] = "")));
+			}, 60);
+		}
+
+		with_thumbs(control) {
+			const aw = control && control.awesomplete;
+			if (!aw) return;
+			const me = this, item = aw.item;
+			aw.item = function (it) {
+				const el = item.call(this, it);
+				const d = this.get_item(it.value) || {};
+				if (d.value && !d.action && d.value !== "filter_description__link_option") {
+					const $p = $(el).find("p");
+					$p.html(`<span class="qe-opt">${me.thumb(d.value)}<span class="qe-opt-t">${$p.html()}</span></span>`);
+				}
+				return el;
+			};
+		}
+
 		table(rows, cols, actions_key, empty) {
 			if (!rows.length) return `<div class="qe-empty">${esc(empty)}</div>`;
 			const head = `<tr><th class="idx">#</th>${cols.map((c) => `<th class="${c[2] || ""}">${esc(c[0])}</th>`).join("")}${
@@ -1611,6 +1673,12 @@
 .qe-info { display: inline-block; padding: 6px 10px; border-radius: var(--border-radius, 6px); background: var(--blue-50, #f0f8ff); color: var(--blue-700, #2b6cb0); font-size: var(--text-sm, 12px); margin-bottom: 8px; }
 .qe-table-wrap { overflow-x: auto; }
 .qe-tbl { width: 100%; border-collapse: collapse; font-size: var(--text-md, 13px); }
+.qe-thumb { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 6px; background: var(--subtle-fg, #f3f4f6); overflow: hidden; vertical-align: middle; }
+.qe-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.qe-tbl td.img { width: 52px; }
+.qe-opt { display: flex; align-items: center; gap: 10px; }
+.qe-opt .qe-thumb { width: 32px; height: 32px; flex-basis: 32px; }
+.qe-opt-t { min-width: 0; }
 .qe-tbl th { text-align: left; font-weight: 500; color: var(--text-muted); font-size: var(--text-sm, 12px); padding: 8px 10px; border-bottom: 1px solid var(--border-color); background: var(--subtle-fg, var(--gray-50, #f9fafa)); white-space: nowrap; }
 .qe-tbl td { padding: 8px 10px; border-bottom: 1px solid var(--border-color); vertical-align: middle; overflow-wrap: anywhere; }
 .qe-tbl .num { text-align: right; white-space: nowrap; }

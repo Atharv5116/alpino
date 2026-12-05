@@ -1628,7 +1628,11 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
   margin-top: 8px;
+}
+.cam-actions-top {
+  margin: 10px 0;
 }
 .cam-preview-table .cam-yes {
   color: var(--green-700, #15803d);

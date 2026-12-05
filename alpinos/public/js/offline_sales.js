@@ -86,8 +86,10 @@ window.alpinos_offline = window.alpinos_offline || {};
 			const defaults_text = (ctx.default_primary_pocs || [])
 				.map((p) => `${esc(p.employee_name)} (${esc(p.employee)})`)
 				.join(", ");
-			const officer_note = ctx.me && ctx.is_sales_officer
-				? __("You ({0}) are added as Sales Officer when the buyer is saved.", [esc(ctx.me.employee_name)])
+			// Changes(HP) #135: the logged-in employee is the Sales Officer by default (when they
+			// hold the Sales Officer role; the server refuses anyone else on that field)
+			const officer_note = ctx.me
+				? __("Filled with you: {0} ({1}).", [esc(ctx.me.employee_name), esc(ctx.me.employee)])
 				: "";
 
 			const d = new frappe.ui.Dialog({
@@ -95,27 +97,30 @@ window.alpinos_offline = window.alpinos_offline || {};
 				size: "extra-large",
 				fields: [
 					{ fieldtype: "Section Break", label: __("Basic & Tax Details") },
+					// Changes(HP) #135: GST Type, GST No, GST Certificate first, then PAN No, Customer
+					// Name, Customer Type and the rest (a Registered Business's GST No fills the details)
 					{ fieldname: "channel", fieldtype: "Data", label: __("Channel"), default: "Offline", read_only: 1 },
-					{ fieldname: "customer_business_name", fieldtype: "Data", label: __("Customer Name"), reqd: 1 },
-					{
-						fieldname: "customer_type", fieldtype: "Link", label: __("Customer Type"), options: "Alpino Customer Type", reqd: 1,
-						get_query: () => ({ filters: { channel: "Offline" } }),
-					},
 					{ fieldname: "gst_type", fieldtype: "Select", label: __("GST Type"), options: ["", ...ctx.gst_types], reqd: 1 },
-					{ fieldname: "dup_note", fieldtype: "HTML" },
-					{ fieldtype: "Column Break" },
 					{
 						fieldname: "gst_no", fieldtype: "Data", label: __("GST No"),
 						depends_on: "eval:doc.gst_type=='Registered Business'", mandatory_depends_on: "eval:doc.gst_type=='Registered Business'",
+						description: __("A full 15-character GST No fetches the party's details."),
 					},
 					{
-						fieldname: "gst_certificate", fieldtype: "Attach", label: __("GST Certificate"),
+						fieldname: "gst_certificate", fieldtype: "Attach", label: __("GST Certificate Attachment"),
 						depends_on: "eval:doc.gst_type=='Registered Business'", mandatory_depends_on: "eval:doc.gst_type=='Registered Business'",
 					},
+					{ fieldname: "dup_note", fieldtype: "HTML" },
+					{ fieldtype: "Column Break" },
 					{
 						fieldname: "pan_no", fieldtype: "Data", label: __("PAN No"),
 						depends_on: "eval:doc.gst_type=='Registered Business' || doc.gst_type=='Unregistered Business'",
 						mandatory_depends_on: "eval:doc.gst_type=='Unregistered Business'",
+					},
+					{ fieldname: "customer_business_name", fieldtype: "Data", label: __("Customer Name"), reqd: 1 },
+					{
+						fieldname: "customer_type", fieldtype: "Link", label: __("Customer Type"), options: "Alpino Customer Type", reqd: 1,
+						get_query: () => ({ filters: { channel: "Offline" } }),
 					},
 					{
 						fieldname: "pan_attachment", fieldtype: "Attach", label: __("PAN Attachment"),
@@ -206,7 +211,9 @@ window.alpinos_offline = window.alpinos_offline || {};
 						gst_type: v.gst_type, gst_no: v.gst_no, pan_no: v.pan_no, customer_business_name: v.customer_business_name,
 					})
 					.then((r) => {
-						$note.html(r ? `<div class="dup-note alert alert-danger small" style="margin: 0;">${esc(r.message)}</div>` : "");
+						// #131's message carries a link to the existing buyer (built on the server)
+						const text = r ? (r.html ? r.message : esc(r.message)) : "";
+						$note.html(r ? `<div class="dup-note alert alert-danger small" style="margin: 0;">${text}</div>` : "");
 					});
 			}, 400);
 			const gst = d.get_field("gst_no");
@@ -214,12 +221,74 @@ window.alpinos_offline = window.alpinos_offline || {};
 				const clean = (d.get_value("gst_no") || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 				if (clean !== (d.get_value("gst_no") || "")) return d.set_value("gst_no", clean);
 				if (clean.length === 15 && !d.get_value("pan_no")) d.set_value("pan_no", clean.substring(2, 12));
+				if (clean.length === 15 && d.get_value("gst_type") === "Registered Business") fetch_gst(clean);
 				dup_check();
 			};
-			["pan_no", "customer_business_name", "gst_type"].forEach((f) => {
+
+			// Changes(HP) #135: the Buyer Master form's GST lookup (India Compliance, through
+			// alpinos.buyer_gst_fetch), filling the Customer Name and the first address row.
+			let fetched_for = null;
+			function fetch_gst(gstin) {
+				if (fetched_for === gstin) return;
+				fetched_for = gstin;
+				frappe
+					.xcall("alpinos.buyer_gst_fetch.fetch_gstin_details", { gstin }, "POST", {
+						freeze: true, freeze_message: __("Fetching GST details..."),
+					})
+					.then((res) => {
+						res = res || {};
+						if (!cint(res.ok)) {
+							fetched_for = null;
+							frappe.msgprint({
+								title: __("GST Details"),
+								message: res.message || __("Could not fetch details for this GST No."),
+								indicator: res.reason === "invalid" ? "red" : "orange",
+							});
+							return;
+						}
+						const g = res.data || {};
+						if (g.customer_business_name) d.set_value("customer_business_name", g.customer_business_name);
+						fill_first_address(g);
+						dup_check();
+						const missing = (res.missing || []).length;
+						frappe.show_alert({ message: res.message, indicator: missing ? "orange" : "green" }, missing ? 12 : 5);
+					})
+					.catch(() => (fetched_for = null));
+			}
+			function fill_first_address(g) {
+				const values = { address_line: g.address_line, state: g.state, city: g.city, pincode: g.pincode };
+				if (!values.address_line && !values.pincode) return;
+				const grid = d.get_field("addresses");
+				const rows = grid.df.data || (grid.df.data = []);
+				let row = rows.find((r) => cint(r.is_primary)) || rows[0];
+				if (!row) {
+					row = { is_primary: 1, is_shipping: 1 };
+					rows.push(row);
+				}
+				const apply = () => {
+					Object.entries(values).forEach(([k, v]) => {
+						if (v) row[k] = v;
+					});
+					grid.grid.refresh();
+				};
+				const key = (v) => (v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+				if (!key(row.address_line) || key(row.address_line) === key(values.address_line)) return apply();
+				frappe.confirm(
+					__("Replace the address{0} with the one on the GST record?", [row.site_name ? ` (${esc(row.site_name)})` : ""]) +
+						`<br><br><b>${__("GST record")}:</b> ${esc([values.address_line, values.city, values.state, values.pincode].filter(Boolean).join(", "))}`,
+					apply
+				);
+			}
+			["pan_no", "customer_business_name"].forEach((f) => {
 				d.get_field(f).df.onchange = dup_check;
 			});
+			d.get_field("gst_type").df.onchange = () => {
+				const g = d.get_value("gst_no") || "";
+				if (g.length === 15 && d.get_value("gst_type") === "Registered Business") fetch_gst(g);
+				dup_check();
+			};
 			d.show();
+			if (ctx.me) d.set_value("sales_officers", [{ employee: ctx.me.employee }]);
 		});
 	};
 })(window.alpinos_offline);

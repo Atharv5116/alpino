@@ -28,6 +28,7 @@
 	.bor th { font-size: 12px; color: #6b7280; font-weight: 600; }
 	.bor td.num, .bor th.num { text-align: right; white-space: nowrap; }
 	.bor td input.qty { width: 90px; text-align: right; }
+	.bor .box-note { font-size: 12px; margin-top: 4px; white-space: normal; }
 	.bor .totals { display: flex; justify-content: flex-end; gap: 28px; margin-top: 10px; font-size: 15px; }
 	.bor .totals b { margin-left: 8px; }
 	.bor .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 18px; }
@@ -132,6 +133,7 @@
 		$("f-shipping").innerHTML = DATA.shipping.map((a) => `<option value="${esc(a.address)}">${esc(a.label)}</option>`).join("");
 		function gstin() { const b = DATA.billing.find((a) => a.address === $("f-billing").value); $("f-gstin").textContent = (b && b.gstin) || ""; }
 		$("f-billing").addEventListener("change", gstin); gstin();
+		$("f-billing").addEventListener("change", () => { if (rows.length) reprice(); });
 
 		// product search (only permitted products; never stock)
 		let timer = null;
@@ -165,7 +167,7 @@
 				<td class="num" data-label="MRP">${money(r.mrp)}</td>
 				<td class="num" data-label="Flat Discount %">${money(r.flat_discount)}</td>
 				<td class="num" data-label="Selling Price">${money(r.selling_price)}</td>
-				<td class="num" data-label="Quantity"><input class="qty" type="number" min="1" step="1" inputmode="numeric" data-n="${n}" value="${esc(r.qty)}"></td>
+				<td class="num" data-label="Quantity"><input class="qty" type="number" min="1" step="1" inputmode="numeric" data-n="${n}" value="${esc(r.qty)}">${r.box_note ? `<div class="muted box-note">${esc(r.box_note)}</div>` : ""}</td>
 				<td class="num" data-label="Item Amount">${money(r.amount)}</td>
 				<td data-label=""><button class="link" data-del="${n}" title="Remove">Remove</button></td>
 			</tr>`).join("") : `<tr><td colspan="9" class="empty">No products added yet</td></tr>`;
@@ -177,7 +179,9 @@
 		async function reprice() {
 			if (!rows.length) { render(); return; }
 			try {
-				const r = await call("quote_rows", {token: TOKEN, rows: rows.map((x) => ({item_code: x.item_code, qty: x.qty}))});
+				// Changes(HP) #137: the server takes each quantity to whole boxes by the buyer's rule
+				// (as the Quotation does) and says so under the quantity
+				const r = await call("quote_rows", {token: TOKEN, billing_address: $("f-billing").value, rows: rows.map((x) => ({item_code: x.item_code, qty: x.qty}))});
 				r.rows.forEach((p, i) => Object.assign(rows[i], p));
 				render(); clearMsg();
 			} catch (e) { show(esc(e.message)); }

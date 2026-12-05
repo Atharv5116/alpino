@@ -55,6 +55,9 @@ HTML = r"""
 	.oq .total td { font-weight: 800; }
 	.oq .grand td { font-size: 13px; font-weight: 800; background: #f7f7f7; }
 	.oq .note { margin-top: 10px; white-space: pre-wrap; }
+	.oq .sku-img { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin-right: 6px; float: left; }
+	/* Frappe's screen print view stretches every image in a table cell to full width */
+	.print-format .oq td img.sku-img { width: 34px !important; }
 </style>
 <div class="oq">
 {%- if status == "Cancelled" %}
@@ -106,7 +109,9 @@ HTML = r"""
 			{%- set ns.total = ns.total + line -%}
 			<tr>
 				<td>{{ row.idx }}</td>
-				<td><b>{{ row.item_code }}</b>{% if row.item_name %} - {{ row.item_name }}{% endif %}</td>
+				{#- Changes(HP) #133: the Item Master's Image beside the SKU and SKU Name -#}
+				{%- set img = row.image or frappe.db.get_value("Item", row.item_code, "image") -%}
+				<td>{% if img %}<img class="sku-img" src="{{ frappe.utils.get_url(img) }}">{% endif %}<b>{{ row.item_code }}</b>{% if row.item_name %} - {{ row.item_name }}{% endif %}</td>
 				<td class="num">{{ frappe.utils.flt(row.qty) | int }}</td>
 				<td class="num">{{ money(row.custom_mrp) }}</td>
 				<td class="num">{{ money(row.custom_selling_price) }}</td>

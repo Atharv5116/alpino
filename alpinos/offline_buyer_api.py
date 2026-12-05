@@ -255,6 +255,56 @@ def create_record(title, buyer=None, offline_buyer_master=None, description=None
 
 
 @frappe.whitelist()
+def catalog_for_buyer(buyer_master):
+	"""Changes(HP) #136: "Set Up Buyer Catalog" on a Buyer Master opens that buyer's Buyer Catalog.
+
+	The buyer's existing catalog (Buyer Items of its Customer) is opened, or one is created and
+	linked to it ("<Customer Name> Catalogue"); the buyer details come with the record. When the
+	catalog has no items yet and no Sales Order exists for the buyer, the SKUs (and MRPs) of the
+	buyer's first Quotation are returned to be preselected: the user only enters Flat Discount %.
+	A Sales Officer is refused by the Buyer Items validate (catalog_gate) as on the page."""
+	# company-scope: n/a (one Buyer Master's catalog; Buyer Items checks the Customer's company)
+	frappe.has_permission("Buyer Master", "read", buyer_master, throw=True)
+	bm = frappe.db.get_value("Buyer Master", buyer_master, ["name", "customer", "customer_business_name"], as_dict=True)
+	if not bm:
+		frappe.throw(_("Buyer Master {0} not found.").format(buyer_master))
+	name = frappe.db.get_value("Buyer Items", {"buyer": bm.customer}, "name", order_by="creation asc") if bm.customer else None
+	created = 0
+	if not name:
+		title = "{0} Catalogue".format((bm.customer_business_name or bm.customer or bm.name).strip())
+		name = create_record(title, offline_buyer_master=bm.name)
+		created = 1
+		bm.customer = frappe.db.get_value("Buyer Master", bm.name, "customer")
+
+	preselect, quotation = [], None
+	has_items = frappe.db.count("Buyer Item", {"parent": name, "parenttype": "Buyer Items"})
+	has_order = bm.customer and frappe.db.exists("Sales Order", {"customer": bm.customer, "docstatus": ("<", 2)})
+	if not has_items and not has_order:
+		first = frappe.get_all(
+			"Quotation",
+			filters={"quotation_to": "Buyer Master", "party_name": bm.name, "docstatus": ("<", 2)},
+			or_filters=[["custom_quotation_status", "is", "not set"], ["custom_quotation_status", "!=", "Cancelled"]],
+			fields=["name"],
+			order_by="creation asc",
+			limit=1,
+		)
+		if first:
+			quotation = first[0].name
+			seen = set()
+			for r in frappe.get_all(
+				"Quotation Item",
+				filters={"parent": quotation, "parenttype": "Quotation"},
+				fields=["item_code", "custom_mrp"],
+				order_by="idx asc",
+			):
+				key = (r.item_code, round(flt(r.custom_mrp), 2))
+				if r.item_code and key not in seen:
+					seen.add(key)
+					preselect.append({"item_code": r.item_code, "mrp": flt(r.custom_mrp)})
+	return {"name": name, "created": created, "quotation": quotation, "preselect": preselect}
+
+
+@frappe.whitelist()
 def get_parent_group_filter_data(item_groups):
 	"""Return parent Item Groups and each parent's descendant group names."""
 	# company-scope: n/a (reads only the GLOBAL Item Group tree)

@@ -150,6 +150,21 @@ class CompanyAccessManager {
 				<div><b class="cam-user-name"></b> <span class="text-muted cam-user-id"></span></div>
 				<div class="text-muted small cam-user-meta"></div>
 			</div>`).appendTo($c);
+		// Changes(HP) #132: Save / Preview access / Open memberships above the table, with an
+		// "Unsaved Changes" marker while there is something to save (same buttons, same actions)
+		const $actions = $(`<div class="cam-actions cam-actions-top">
+				<button class="btn btn-primary btn-sm cam-save">${__("Save")}</button>
+				<button class="btn btn-default btn-sm cam-preview">${__("Preview access")}</button>
+				<a class="btn btn-link btn-sm cam-list">${__("Open memberships")}</a>
+				<span class="cam-unsaved indicator-pill orange" style="display: none;">${__("Unsaved Changes")}</span>
+				<span class="cam-saved indicator-pill green" style="display: none;">${__("Saved Successfully")}</span>
+			</div>`).appendTo($c);
+		$actions.find(".cam-save").on("click", () => this.save_user());
+		$actions.find(".cam-preview").on("click", () => {
+			this.preview_user = a.user;
+			this.show_tab("preview");
+		});
+		$actions.find(".cam-list").on("click", () => frappe.set_route("List", "Company Membership", { user: a.user }));
 		$c.find(".cam-user-name").text(a.full_name || a.user);
 		$c.find(".cam-user-id").text(a.user);
 		$c.find(".cam-user-meta").text(
@@ -200,17 +215,6 @@ class CompanyAccessManager {
 			$tr.find(".cam-edit").prop("disabled", !row.member).on("click", () => this.edit_roles(row));
 			$tr.find(".cam-copy").prop("disabled", !row.member).on("click", () => this.copy_roles(row));
 		});
-		const $actions = $(`<div class="cam-actions">
-				<button class="btn btn-primary btn-sm cam-save">${__("Save")}</button>
-				<button class="btn btn-default btn-sm cam-preview">${__("Preview access")}</button>
-				<a class="btn btn-link btn-sm cam-list">${__("Open memberships")}</a>
-			</div>`).appendTo($c);
-		$actions.find(".cam-save").on("click", () => this.save_user());
-		$actions.find(".cam-preview").on("click", () => {
-			this.preview_user = a.user;
-			this.show_tab("preview");
-		});
-		$actions.find(".cam-list").on("click", () => frappe.set_route("List", "Company Membership", { user: a.user }));
 		this.dirty = false;
 	}
 
@@ -218,6 +222,7 @@ class CompanyAccessManager {
 		this.render_user();
 		this.dirty = true;
 		this.$content.find(".cam-save").text(__("Save changes"));
+		this.$content.find(".cam-unsaved").show();
 	}
 
 	render_role_pills($cell, row) {
@@ -288,7 +293,10 @@ class CompanyAccessManager {
 			.then((access) => {
 				this.access = access;
 				this.render_user();
-				frappe.show_alert({ message: __("Saved"), indicator: "green" });
+				// #132: the marker goes (render_user draws a clean table) and the save is confirmed
+				const $saved = this.$content.find(".cam-saved").show();
+				setTimeout(() => $saved.fadeOut(400), 5000);
+				frappe.show_alert({ message: __("Saved Successfully"), indicator: "green" });
 			});
 	}
 
