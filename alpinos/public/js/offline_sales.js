@@ -288,7 +288,11 @@ window.alpinos_offline = window.alpinos_offline || {};
 				dup_check();
 			};
 			d.show();
-			if (ctx.me) d.set_value("sales_officers", [{ employee: ctx.me.employee }]);
+			if (ctx.me) {
+				// Changes(HP) #135: the box shows the employee's name, not the ID
+				frappe.utils.add_link_title("Employee", ctx.me.employee, ctx.me.employee_name);
+				d.set_value("sales_officers", [{ employee: ctx.me.employee }]);
+			}
 		});
 	};
 })(window.alpinos_offline);
