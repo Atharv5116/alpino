@@ -131,6 +131,27 @@ def _required_hours(shift_name, is_saturday, cache):
 	return req
 
 
+_HALF_ORDER = {"First Half": 0, "Second Half": 1}
+
+
+def two_halves(leave_info):
+	"""The two half-day leaves that share one date, first half first, or None.
+
+	HRMS allows a first-half and a second-half application on the same date, but the day's
+	Attendance holds one leave type, so the second approval overwrites the first. Only the
+	applications (get_leave_map) still know both halves.
+	"""
+	halves = (leave_info or {}).get("halves") or []
+	if len(halves) < 2:
+		return None
+	first, second = halves[0].get("period"), halves[1].get("period")
+	if first and first == second:
+		# The same half applied for twice (older data; refused since HR list #27): it is
+		# still one half of leave, counted the usual way.
+		return None
+	return sorted(halves[:2], key=lambda h: _HALF_ORDER.get(h.get("period"), 2))
+
+
 def calculate_attendance_stats(attendance_map, holiday_map, leave_map, wfh_map, from_date, to_date, employee):
 	"""Monthly attendance statistics for the Final Format layout.
 
@@ -237,6 +258,16 @@ def calculate_attendance_stats(attendance_map, holiday_map, leave_map, wfh_map, 
 		wh = flt(att.get("working_hours"))
 		leave_type = att.get("leave_type")
 		on_holiday = date_str in holiday_map
+
+		# Two half-day leaves on one date (e.g. first half paid, second half unpaid): the
+		# whole day is leave, each half by its own type. The Attendance names only the
+		# leave approved last, which lost the other half and counted it as half Absent.
+		halves = two_halves(leave_map.get(date_str))
+		if halves:
+			if not on_holiday:
+				for half in halves:
+					_leave_amount(half.get("leave_type"), 0.5)
+			continue
 
 		if status == "On Leave":
 			# Changes(HP) #9: a leave range swallows the Sundays and Public Holidays inside
@@ -346,6 +377,11 @@ def calculate_attendance_stats(attendance_map, holiday_map, leave_map, wfh_map, 
 		# Changes(HP) #9: get_leave_map walks every date from -> to, so a Sunday or a
 		# Public Holiday inside the range lands here too. Only working days are Paid Leave.
 		if date_str in holiday_map:
+			continue
+		halves = two_halves(leave_info)
+		if halves:
+			for half in halves:
+				_leave_amount(half.get("leave_type"), 0.5)
 			continue
 		amt = 0.5 if leave_info.get("half_day", False) else 1
 		_leave_amount(leave_info.get("leave_type"), amt)
