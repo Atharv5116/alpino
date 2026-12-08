@@ -101,6 +101,9 @@ def _new_order(quotation=None, user="Administrator", insert=True):
 		so.custom_dispatch_date = add_days(today(), 1)
 	for row in so.items:
 		row.delivery_date = so.delivery_date
+		# the source may itself come from a Quotation (its lines carry it, and validate would link the
+		# copy to that Quotation): the test order is linked only through custom_quotation below
+		row.prevdoc_docname = None
 	so.custom_workflow_status = "Draft"
 	so.set("payment_schedule", [])
 	so.payment_terms_template = None
