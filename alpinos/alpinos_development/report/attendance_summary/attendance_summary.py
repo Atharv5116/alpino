@@ -9,6 +9,7 @@ import calendar
 from alpinos.alpinos_development.report.attendance_summary.attendance_summary_helpers import (
 	SUNDAY,
 	calculate_attendance_stats,
+	two_halves,
 )
 
 
@@ -527,6 +528,9 @@ def get_correction_map(employee, from_date, to_date):
 
 def get_leave_map(employee, from_date, to_date):
 	try:
+		fields = ["from_date", "to_date", "leave_type", "half_day", "half_day_date"]
+		if frappe.get_meta("Leave Application").has_field("custom_half_day_period"):
+			fields.append("custom_half_day_period")
 		leave_applications = frappe.get_all(
 			"Leave Application",
 			filters={
@@ -534,21 +538,31 @@ def get_leave_map(employee, from_date, to_date):
 				"docstatus": 1,
 				"status": "Approved"
 			},
-			fields=["from_date", "to_date", "leave_type", "half_day", "half_day_date"]
+			fields=fields,
+			order_by="creation asc",
 		)
-		
+
 		leave_map = {}
 		for leave in leave_applications:
 			current = getdate(leave.from_date)
 			end = getdate(leave.to_date)
-			
+
 			while current <= end:
 				if current >= getdate(from_date) and current <= getdate(to_date):
 					date_str = current.strftime("%Y-%m-%d")
-					leave_map[date_str] = {
-						"leave_type": leave.leave_type,
-						"half_day": leave.half_day and current == getdate(leave.half_day_date)
-					}
+					is_half = bool(leave.half_day and current == getdate(leave.half_day_date))
+					half = {"leave_type": leave.leave_type, "period": leave.get("custom_half_day_period") or ""}
+					entry = leave_map.get(date_str)
+					if is_half and entry and entry.get("halves"):
+						# The other half of a date that already has a half-day leave: keep
+						# both, each half is counted by its own leave type (two_halves).
+						entry["halves"].append(half)
+					else:
+						leave_map[date_str] = {
+							"leave_type": leave.leave_type,
+							"half_day": is_half,
+							"halves": [half] if is_half else [],
+						}
 				current = add_days(current, 1)
 		
 		return leave_map
@@ -593,6 +607,13 @@ def get_wfh_map(employee, from_date, to_date):
 
 
 def format_leave_info(leave_info):
+	halves = two_halves(leave_info)
+	if halves:
+		# One line per half, e.g. "FIRST HALF - Casual" / "SECOND HALF - Unpaid".
+		return "\n".join(
+			f"{(h.get('period') or 'Half Day').upper()} - {h.get('leave_type')}" for h in halves
+		)
+
 	leave_type = leave_info.get("leave_type", "LEAVE")
 	is_half_day = leave_info.get("half_day", False)
 	
