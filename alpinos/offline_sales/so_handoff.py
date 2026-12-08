@@ -23,14 +23,14 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from alpinos.offline_sales import audit, is_manager, is_offline, is_sales_officer_only
+from alpinos.offline_sales import audit, is_manager, is_offline, is_sales_officer_only, standalone_orders
 
 MSG_DUPLICATE = "Sales Order [{0}] is already linked to Quotation [{1}]. Duplicate Sales Order creation is blocked."
 MSG_DUPLICATE_SCREEN = "Sales Order [{0}] is already linked to this Quotation. Duplicate Sales Order creation is prohibited."
 MSG_GSTIN = "Billing GSTIN is missing on selected Billing Address [{0}]. Please update GSTIN in Buyer Master before proceeding with the Sales Order."
 MSG_SO_CANNOT_CREATE = "Permission Denied: Sales Officers are not authorized to create Sales Orders."
 MSG_SO_READ_ONLY = "Permission Denied: Sales Officers can view Sales Orders but cannot edit or submit them."
-MSG_QUOTATION_ONLY = "Offline Sales Orders are created from a Finalized Quotation. Open the Quotation and click Create Sales Order."
+MSG_QUOTATION_ONLY = "Offline Sales Orders are created from a Finalized Quotation. Open the Quotation and click Create Sales Order. An order can be created on its own only with Only Invoice or RL No Invoice ticked, or where the Standalone Sales Orders settings allow it."
 MSG_NOT_FINALIZED = "A Sales Order can be created only from a Finalized Quotation. Quotation {0} is {1}."
 MSG_BLOCKED = "A Sales Order cannot be created yet: SO Eligibility of Quotation {0} is Blocked because a required Advance payment is still pending."
 MSG_REASON = "Enter the Reason for Change. Every change to a Sales Order created from a Quotation is recorded with its reason."
@@ -117,6 +117,8 @@ def sales_order_validate(doc, method=None):
 		)
 	if doc.is_new():
 		_creation_rules(doc)
+	elif not doc.get("custom_quotation"):
+		_keep_standalone_reason(doc)
 	elif doc.get("custom_quotation"):
 		_keep_links(doc)
 		if is_sales_officer_only():
@@ -129,7 +131,9 @@ def sales_order_validate(doc, method=None):
 
 def _creation_rules(doc):
 	if not doc.get("custom_quotation"):
-		if quotation_required():
+		# Changes(HP) #139 / #140: Only Invoice, RL No Invoice or a Standalone Sales Orders rule
+		# lets an Offline order be created without a Quotation
+		if quotation_required() and not standalone_orders.standalone_allowed(doc):
 			frappe.throw(_(MSG_QUOTATION_ONLY), title=_("Quotation required"))
 		return
 	if is_sales_officer_only():
@@ -151,6 +155,19 @@ def _creation_rules(doc):
 				if remark:
 					doc.custom_order_remarks = remark
 					break
+
+
+def _keep_standalone_reason(doc):
+	"""Changes(HP) #139: an order created on its own because Only Invoice / RL No Invoice was ticked
+	cannot drop that tick later (it would then be a standalone order the rule refuses), unless a
+	Standalone Sales Orders rule allows it. Orders from before the rule are left as they are."""
+	if doc.docstatus != 0 or not quotation_required():
+		return
+	before = doc.get_doc_before_save()
+	if not before or not standalone_orders.exempt_flag(before) or standalone_orders.exempt_flag(doc):
+		return
+	if not standalone_orders.matching_rule(standalone_orders.order_facts(doc)):
+		frappe.throw(_(MSG_QUOTATION_ONLY), title=_("Quotation required"))
 
 
 def _keep_links(doc):

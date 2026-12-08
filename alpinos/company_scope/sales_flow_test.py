@@ -263,11 +263,17 @@ def run():
 	# Raven DMs are captured, not sent: the recipients are what is checked.
 	rn._get_bot = lambda: "CS-FLOW-BOT"
 	rn._send_dm = lambda bot, user, text, doc=None: DMS.append(user)
+	# orders here are made without a Quotation: the Quotation rule (Changes(HP) #139, tested in
+	# changes_hp_138_141_test) is off during the run and put back as it was afterwards
+	rule = frappe.db.get_single_value("Offline Sales Settings", "quotation_required_for_sales_order")
+	frappe.db.set_single_value("Offline Sales Settings", "quotation_required_for_sales_order", 0)
 	try:
 		_fixtures(A)
 		_chain(A)
 	finally:
 		rn._get_bot, rn._send_dm = saved
+		frappe.db.set_single_value("Offline Sales Settings", "quotation_required_for_sales_order", rule or 0)
+		frappe.db.commit()
 		left = _cleanup()
 		if left:
 			R.append(("NOTE", "left in the database", "; ".join(left)))

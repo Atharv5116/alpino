@@ -7,7 +7,7 @@ from alpinos.tally_pl_name import set_tally_fields
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.naming import getseries
-from frappe.utils import cint, getdate, nowdate
+from frappe.utils import cint, cstr, getdate, nowdate
 
 # Buyer IDs read OBM-<financial year>-<number>, e.g. OBM-2627-01027 (Changes(HP) #40), like
 # the Sales Order's SOR-2627-. The number is ONE running counter across financial years,
@@ -254,6 +254,30 @@ class BuyerMaster(Document):
 				parts.append(variant)
 		self.custom_search_alias = " | ".join(parts)
 
+	# Changes(HP) #141: the details each GST Type carries. A Registered Business keeps the PAN taken
+	# from its GSTIN (Create New Buyer fills it); an Overseas buyer has none of them.
+	GST_TYPE_DETAILS = {
+		"Registered Business": ("gst_no", "gst_certificate", "pan_no"),
+		"Unregistered Business": ("pan_no", "pan_attachment"),
+	}
+
+	def _drop_other_gst_type_details(self, before):
+		"""Changes(HP) #141: when a buyer is first saved, or its GST Type changes, the details of any
+		other GST Type are removed, and so are the earlier type's details left as they were (a PAN
+		entered for an Unregistered Business does not stay on it once it is a Registered Business),
+		so their checks no longer apply. A buyer whose GST Type did not change keeps what it has."""
+		old_type = (before.get("gst_type") if before else None) or ""
+		if before is not None and old_type == (self.gst_type or ""):
+			return
+		keep = self.GST_TYPE_DETAILS.get(self.gst_type, ())
+		for field in ("gst_no", "gst_certificate", "pan_no", "pan_attachment"):
+			value = self.get(field)
+			if not value:
+				continue
+			left_over = bool(old_type) and cstr(value).strip().upper() == cstr(before.get(field)).strip().upper()
+			if field not in keep or left_over:
+				self.set(field, None)
+
 	def _validate_gstin_and_pincodes(self):
 		"""GSTIN + PIN format checks, only on new/changed values so legacy bad data doesn't block saves."""
 		import re
@@ -271,6 +295,7 @@ class BuyerMaster(Document):
 			if new_gst and (before is None or before.get("gst_type") != self.gst_type):
 				self.gst_no = None
 			new_gst = ""
+		self._drop_other_gst_type_details(before)
 		if new_gst and new_gst != old_gst:
 			if not gstin_re.match(new_gst):
 				frappe.throw(_("Invalid GSTIN format: {0}").format(new_gst), title=_("GST"))

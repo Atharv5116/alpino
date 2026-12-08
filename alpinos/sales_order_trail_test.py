@@ -42,6 +42,9 @@ def run():
 	real_commit = frappe.db.commit
 	frappe.db.commit = lambda *a, **k: None
 	try:
+		# these checks copy and edit orders without a Quotation: the Quotation rule (Changes(HP)
+		# #139, so_handoff / standalone_orders, tested there) is off for this rolled-back run
+		frappe.db.set_single_value("Offline Sales Settings", "quotation_required_for_sales_order", 0)
 		_run()
 	finally:
 		frappe.db.commit = real_commit

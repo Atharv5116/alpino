@@ -110,6 +110,7 @@ frappe.ui.form.on("Buyer Master", {
 	},
 
 	refresh(frm) {
+		frm.__gst_type_prev = frm.doc.gst_type || "";
 		toggle_tax_fields(frm);
 		bind_gst_no_blur(frm);
 		set_city_state_queries(frm);
@@ -182,10 +183,19 @@ frappe.ui.form.on("Buyer Master", {
 
 	gst_type(frm) {
 		toggle_tax_fields(frm);
-		// Changes(HP) #119: a buyer that is no longer a Registered Business has no GST No. The
-		// number entered before is cleared, so its checks no longer apply and the buyer can be
-		// saved with its PAN No. (the server does the same on save).
-		if (frm.doc.gst_type && frm.doc.gst_type !== "Registered Business" && frm.doc.gst_no) {
+		// Changes(HP) #119 / #141: a GST Type change clears every detail entered for the earlier
+		// type (GST No, GST Certificate, PAN No, PAN Attachment), so none of them or their checks
+		// stay behind; the new type's details are entered fresh (the server does the same on save).
+		const prev = frm.__gst_type_prev || "";
+		const now = frm.doc.gst_type || "";
+		frm.__gst_type_prev = now;
+		if (prev && prev !== now) {
+			frm.__gst_fetched_for = null;
+			frm.__gst_deferred = null;
+			GST_TYPE_DETAILS.forEach((f) => {
+				if (frm.doc[f]) frm.set_value(f, "");
+			});
+		} else if (now && now !== "Registered Business" && frm.doc.gst_no) {
 			frm.__gst_fetched_for = null;
 			frm.set_value("gst_no", "");
 		}
@@ -349,6 +359,9 @@ function bind_gst_no_blur(frm) {
 		}, 600);
 	});
 }
+
+// Changes(HP) #141: the details that belong to a GST Type, cleared when the type changes
+const GST_TYPE_DETAILS = ["gst_no", "gst_certificate", "pan_no", "pan_attachment"];
 
 function toggle_tax_fields(frm) {
 	const gst_type = frm.doc.gst_type;
@@ -597,9 +610,11 @@ function os_actions(frm, status) {
 	if (status !== "Cancelled") {
 		frm.add_custom_button(__("Cancel Buyer"), act("cancel", __("Cancel Buyer"), true, __("Cancellation Reason")), group);
 	}
-	if (status === "Approved" && (frm.doc.buyer_catalog_status || "Completed") === "Pending") {
-		// Changes(HP) #136: straight into this buyer's catalog (created and linked if it has none)
-		frm.add_custom_button(__("Set Up Buyer Catalog"), () => {
+	if (!["Inactive", "Cancelled"].includes(status)) {
+		// Changes(HP) #136: straight into this buyer's catalog (created and linked if it has none).
+		// Shown also once the catalog exists (e.g. one made before the button), which then opens it.
+		const pending = (frm.doc.buyer_catalog_status || "Completed") === "Pending";
+		frm.add_custom_button(pending ? __("Set Up Buyer Catalog") : __("Open Buyer Catalog"), () => {
 			frappe.route_options = { buyer_master: frm.doc.name };
 			frappe.set_route("offline-buyer-catalog");
 		});

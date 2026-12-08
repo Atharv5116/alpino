@@ -88,6 +88,8 @@ _ITEM_ROLES = {
 	(SALES, "invoice-sync"): _ACCOUNTS,
 	(SALES, "Invoice Sync Log"): _ACCOUNTS,
 	(SALES, "/desk/sales-order/view/report"): _SO_REPORT,
+	# Changes(HP) #140: where standalone Sales Orders are allowed is an admin setting
+	(SALES, "standalone-sales-orders"): ("System Manager",),
 	(HR, "Raven Workspace Member"): _HR_TEAM,
 	(HR, "Leave Allocation"): _HR_TEAM,
 	(HR, "Shift Assignment"): _HR_TEAM,

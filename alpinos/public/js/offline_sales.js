@@ -282,9 +282,22 @@ window.alpinos_offline = window.alpinos_offline || {};
 			["pan_no", "customer_business_name"].forEach((f) => {
 				d.get_field(f).df.onchange = dup_check;
 			});
+			// Changes(HP) #141: a GST Type change clears the details entered for the earlier type
+			// (GST No, GST Certificate, PAN No, PAN Attachment), so neither they nor their checks stay
+			let gst_type_prev = "";
 			d.get_field("gst_type").df.onchange = () => {
+				const now = d.get_value("gst_type") || "";
+				const prev = gst_type_prev;
+				gst_type_prev = now;
+				if (prev && prev !== now) {
+					fetched_for = null;
+					["gst_no", "gst_certificate", "pan_no", "pan_attachment"].forEach((f) => {
+						if (d.get_value(f)) d.set_value(f, "");
+					});
+					d.get_field("dup_note").$wrapper.html("");
+				}
 				const g = d.get_value("gst_no") || "";
-				if (g.length === 15 && d.get_value("gst_type") === "Registered Business") fetch_gst(g);
+				if (g.length === 15 && now === "Registered Business") fetch_gst(g);
 				dup_check();
 			};
 			d.show();

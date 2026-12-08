@@ -51,6 +51,9 @@ def default_primary_pocs(eligible_only=False):
 
 def validate_settings(doc):
 	from alpinos.buyer_assignment import PRIMARY_POC_ROLES, _validate_employee_role
+	from alpinos.offline_sales.standalone_orders import validate_rules
+
+	validate_rules(doc)  # Changes(HP) #140
 
 	seen = set()
 	for row in doc.get("default_primary_pocs") or []:

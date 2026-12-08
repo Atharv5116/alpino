@@ -77,7 +77,9 @@ def create_buyer(data):
 	elif gst_type == "Unregistered Business":
 		_require(cstr(data.pan_no).strip(), _("PAN No is mandatory for an Unregistered Business."))
 		_require(data.pan_attachment, _("Attach the PAN."))
-	pan = cstr(data.pan_no).strip().upper()
+	# Changes(HP) #141: only a Registered Business (PAN from its GSTIN) or an Unregistered Business
+	# carries a PAN; a PAN left from another GST Type is dropped, not checked
+	pan = cstr(data.pan_no).strip().upper() if gst_type in ("Registered Business", "Unregistered Business") else ""
 	if pan:
 		_require(len(pan) == 10 and pan[:5].isalpha() and pan[5:9].isdigit() and pan[9].isalpha(),
 			_("PAN No must be 10 characters: 5 letters, 4 digits and a letter."))

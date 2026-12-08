@@ -90,10 +90,16 @@ def run():
 	R.clear()
 	frappe.set_user("Administrator")
 	frappe.flags.in_test = True
+	# orders here are made without a Quotation: the Quotation rule (Changes(HP) #139, tested in
+	# changes_hp_138_141_test) is off during the run and put back as it was afterwards
+	rule = frappe.db.get_single_value("Offline Sales Settings", "quotation_required_for_sales_order")
+	frappe.db.set_single_value("Offline Sales Settings", "quotation_required_for_sales_order", 0)
 	try:
 		_run()
 	finally:
 		frappe.flags.in_import = False
+		frappe.db.set_single_value("Offline Sales Settings", "quotation_required_for_sales_order", rule or 0)
+		frappe.db.commit()
 	return _report()
 
 

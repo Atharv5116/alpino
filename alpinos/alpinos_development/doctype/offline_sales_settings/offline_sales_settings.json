@@ -12,7 +12,8 @@
   "default_primary_pocs",
   "escalation_hours",
   "sales_order_section",
-  "quotation_required_for_sales_order"
+  "quotation_required_for_sales_order",
+  "standalone_sales_order_rules"
  ],
  "fields": [
   {
@@ -62,12 +63,19 @@
    "fieldtype": "Check",
    "default": "0",
    "label": "Offline Sales Orders must come from a Finalized Quotation",
-   "description": "When ticked, every Offline Sales Order is created from a Finalized Quotation whose SO Eligibility is Allowed, by a Sales Manager or Sales Admin (doc Section 6). Direct Sales Orders, a Duplicate of an order without a Quotation and Sales Order imports are then refused. Off: Sales Orders are created as before."
+   "description": "When ticked, every Offline Sales Order is created from a Finalized Quotation whose SO Eligibility is Allowed, by a Sales Manager or Sales Admin (doc Section 6). An order with Only Invoice or RL No Invoice ticked, or one the Standalone Sales Orders rules below allow, may still be created on its own (Changes(HP) #139, #140). Off: Sales Orders are created as before."
+  },
+  {
+   "fieldname": "standalone_sales_order_rules",
+   "fieldtype": "Table",
+   "label": "Standalone Sales Orders allowed for",
+   "options": "Standalone Sales Order Rule",
+   "description": "Changes(HP) #140: an Offline Sales Order without a Quotation is allowed when a row matches its Channel, Customer Type (a type covers its child types) and Buyer; a blank cell matches any. Managed on the Standalone Sales Orders page (System Manager)."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-14 11:00:00.000000",
+ "modified": "2026-12-08 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alpinos Development",
  "name": "Offline Sales Settings",

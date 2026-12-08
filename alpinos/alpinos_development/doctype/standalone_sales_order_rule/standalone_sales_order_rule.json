@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 22:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "channel",
+  "customer_type",
+  "buyer",
+  "buyer_name"
+ ],
+ "fields": [
+  {
+   "fieldname": "channel",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Channel",
+   "options": "Channel",
+   "description": "Blank: any channel."
+  },
+  {
+   "fieldname": "customer_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Customer Type",
+   "options": "Alpino Customer Type",
+   "description": "Includes its child Customer Types. Blank: any type."
+  },
+  {
+   "fieldname": "buyer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Buyer",
+   "options": "Buyer Master",
+   "description": "Blank: any buyer."
+  },
+  {
+   "fetch_from": "buyer.customer_business_name",
+   "fieldname": "buyer_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Buyer Name",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-08 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Standalone Sales Order Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
