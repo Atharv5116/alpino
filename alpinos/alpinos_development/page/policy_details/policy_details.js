@@ -44,8 +44,14 @@ class PolicyDetails {
 		this.page.set_secondary_action(__('All Policies'), () => frappe.set_route('my-policies'));
 		this.bind();
 		document.addEventListener('fullscreenchange', () => {
+			this.full_label(!!document.fullscreenElement);
 			if (this.fit && this.pdf) this.layout();
 		});
+		// the expanded fallback closes with Esc and when the user leaves the page
+		document.addEventListener('keydown', (e) => {
+			if (e.key === 'Escape' && this.maxed()) this.set_max(false);
+		});
+		if (frappe.router && frappe.router.on) frappe.router.on('change', () => this.maxed() && this.set_max(false));
 	}
 
 	// ---------------------------------------------------------------- data
@@ -224,11 +230,47 @@ class PolicyDetails {
 		this.$w.on('click', '.pol-zin', () => this.zoom(1));
 		this.$w.on('click', '.pol-zout', () => this.zoom(-1));
 		this.$w.on('click', '.pol-fit', () => { this.fit = true; this.layout(); });
-		this.$w.on('click', '.pol-full', () => {
-			const el = this.$w.find('.pol-viewer')[0];
-			if (document.fullscreenElement) document.exitFullscreen();
-			else if (el.requestFullscreen) el.requestFullscreen();
-		});
+		this.$w.on('click', '.pol-full', () => this.toggle_full());
+	}
+
+	// Full Screen: the browser's own full screen where it allows it; otherwise (iPhone Safari,
+	// or a browser that refuses) the viewer is expanded over the whole window instead.
+	toggle_full() {
+		const el = this.$w.find('.pol-viewer')[0];
+		if (document.fullscreenElement || document.webkitFullscreenElement) {
+			(document.exitFullscreen || document.webkitExitFullscreen).call(document);
+			return;
+		}
+		if (this.maxed()) {
+			this.set_max(false);
+			return;
+		}
+		const request = el.requestFullscreen || el.webkitRequestFullscreen;
+		if (!request) {
+			this.set_max(true);
+			return;
+		}
+		try {
+			const p = request.call(el);
+			if (p && p.catch) p.catch(() => this.set_max(true));
+		} catch (e) {
+			this.set_max(true);
+		}
+	}
+
+	maxed() {
+		return this.$w.find('.pol-viewer').hasClass('pol-max');
+	}
+
+	set_max(on) {
+		this.$w.find('.pol-viewer').toggleClass('pol-max', on);
+		$('body').toggleClass('pol-noscroll', on);
+		this.full_label(on);
+		if (this.fit && this.pdf) this.layout();
+	}
+
+	full_label(on) {
+		this.$w.find('.pol-full').html(on ? `&#x2715; ${__('Exit Full Screen')}` : `&#x26F6; ${__('Full Screen')}`);
 	}
 
 	att(id) {
@@ -373,6 +415,8 @@ class PolicyDetails {
 	go(n, instant) {
 		if (!this.pages || !this.pages.length) return;
 		n = Math.min(Math.max(1, n || 1), this.pages.length);
+		// a long jump goes straight there, so the pages in between are not all drawn on the way
+		if (Math.abs(n - (this.page_no || 1)) > 1) instant = true;
 		this.page_no = n;
 		this.$w.find('input.pg').val(n);
 		const body = this.$w.find('.pol-vbody')[0];
