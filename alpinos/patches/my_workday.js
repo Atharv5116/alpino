@@ -655,9 +655,79 @@ function renderDays(days, y, m) {
   q("#mw-late30").textContent = late30;
 }
 
+/* ------------------------------------------------------ needs your attention: policies
+   Policy spec 7.3 (Mandatory Policy Acknowledgement, a new joiner's onboarding policies) and 8.4
+   (Policy Updates, new or updated mandatory policies). The server returns nothing once no
+   mandatory acknowledgement is pending, and the section then stays hidden. */
+const PA_COLOUR = { Pending: "orange", "In Progress": "blue", Completed: "green", Overdue: "red" };
+const POL_COLOUR = { Acknowledged: "green", Read: "green", Pending: "orange", Updated: "blue", Overdue: "red", Unread: "" };
+function fmtDate(v) { return v ? frappe.datetime.str_to_user(String(v).slice(0, 10)) : ""; }
+function fmtDue(v) { return v ? frappe.datetime.str_to_user(String(v).slice(0, 10)) + " 11:59 PM" : ""; }
+function daysLeft(n) { return n == null ? "" : (n === 1 ? "1 working day left" : n + " working days left"); }
+function openPolicy(policy) { frappe.set_route("policy-details", policy); }
+
+function loadAttention() {
+  frappe.call({
+    method: "alpinos.policy_management.api.get_attention",
+    silent: true,
+    callback: (r) => renderAttention(r.message || {}),
+  });
+}
+
+function renderAttention(d) {
+  const box = q("#mw-attn"), onb = q("#mw-attn-onb"), upd = q("#mw-attn-upd");
+  const o = d.onboarding, ups = d.updates || [];
+  onb.innerHTML = ""; upd.innerHTML = "";
+  if (o) {
+    const over = o.status === "Overdue";
+    const cls = over ? "over" : (o.status === "In Progress" ? "prog" : "");
+    onb.innerHTML = `<div class="mw-pa ${cls}">
+      <div class="mw-pa-h"><b>Mandatory Policy Acknowledgement</b><span class="mw-pill dot ${PA_COLOUR[o.status] || ""}">${esc(o.status)}</span></div>
+      <div class="mw-pa-stats num">
+        <div><div class="t">Total Applicable Policies</div><div class="v">${o.total}</div></div>
+        <div><div class="t">Completed Policies</div><div class="v">${o.completed}</div></div>
+        <div><div class="t">Pending Policies</div><div class="v">${o.pending}</div></div>
+        <div><div class="t">Overdue Policies</div><div class="v ${o.overdue ? "red" : ""}">${o.overdue}</div></div>
+        <div><div class="t">Completion</div><div class="v">${o.percent}%</div></div>
+      </div>
+      <div class="mw-pa-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${o.percent}"><i style="width:${o.percent}%"></i></div>
+      <div class="mw-pa-f num">
+        <span>Acknowledgement Deadline <b>${esc(fmtDue(o.deadline))}</b></span>
+        <span>Remaining Working Days <b class="${over ? "red" : ""}">${o.remaining_working_days == null ? "-" : o.remaining_working_days}</b></span>
+        <button class="mw-pa-btn" id="mw-pa-go">View &amp; Complete Policies</button>
+      </div>
+    </div>`;
+    q("#mw-pa-go").addEventListener("click", () => {
+      frappe.route_options = { show: "pending" };
+      frappe.set_route("my-policies");
+    });
+  }
+  if (ups.length) {
+    const rows = ups.map((u) => {
+      const over = u.status === "Overdue";
+      const left = over ? `<span class="s red">Deadline passed</span>`
+        : `<span class="s ${u.remaining_working_days != null && u.remaining_working_days <= 1 ? "org" : ""}">${esc(daysLeft(u.remaining_working_days))}</span>`;
+      const kind = u.kind === "Updated Policy" ? `<span class="mw-tag upd">Updated Policy</span>` : `<span class="mw-tag new">New Policy</span>`;
+      return `<div class="mw-pu-row ${over ? "over" : ""}">
+        <div class="c1" style="min-width:0"><div class="nm" data-policy="${esc(u.policy)}" title="${esc(u.policy_name)}">${esc(u.policy_name)}${kind}</div>
+          <div class="s">${esc(u.policy_category || "")} · Version ${esc(u.version || "")}</div></div>
+        <div class="c2 num"><div class="s">${u.kind === "Updated Policy" ? "Updated" : "Published"} ${esc(fmtDate(u.published_on))}</div>
+          <div class="s">Effective From ${esc(fmtDate(u.effective_from))}</div></div>
+        <div class="c3 num"><div class="s">Deadline ${esc(fmtDue(u.due_on))}</div>${left}</div>
+        <span class="mw-pill dot ${POL_COLOUR[u.status] || ""}">${esc(u.status)}</span>
+        <button class="mw-pa-btn ghost" data-policy="${esc(u.policy)}">Read &amp; Acknowledge</button>
+      </div>`;
+    }).join("");
+    upd.innerHTML = `<div class="mw-pu"><div class="mw-pu-h"><b>Policy Updates</b><span class="mw-pill">${ups.length}</span></div>${rows}</div>`;
+    upd.querySelectorAll("[data-policy]").forEach((el) => el.addEventListener("click", () => openPolicy(el.dataset.policy)));
+  }
+  box.hidden = !(o || ups.length);
+}
+
 /* ------------------------------------------------------------------------ start */
 q("#mw-lg-wfh").innerHTML = '<i class="sw" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8">' + HOUSE + "</i>Work From Home";
 q("#mw-lg-geo").innerHTML = ICON.geo + "Outside geo-fence";
+loadAttention();
 loadStatus();
 loadWorkday();
 loadMonth(parseInt(todayKey.slice(0, 4), 10), parseInt(todayKey.slice(5, 7), 10));

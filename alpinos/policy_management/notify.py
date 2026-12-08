@@ -66,7 +66,7 @@ def link(path):
 
 
 def policies_link():
-	return link("/app/policies")
+	return link("/app/my-policies")
 
 
 def policy_link(policy):
@@ -344,6 +344,8 @@ def _recount(name):
 	if doc.recipients or status == "Processing":
 		if waiting:
 			status = "Processing"
+		elif not total and doc.recipients:
+			status = "Cancelled"  # every email withdrawn before it went out
 		elif total and sent == total:
 			status = "Sent"
 		elif sent:
@@ -377,6 +379,44 @@ def refresh_policy_announcement(policy):
 	frappe.db.set_value("Company Policy", policy, values, update_modified=False)
 
 
+def stop_announcements(policy):
+	"""PM-032 / PM-036: a deactivated or hidden policy sends nothing more. Rows not yet sent are
+	cancelled, and an email still waiting in the Email Queue is withdrawn; if that email also
+	carried other policies (5.5), those go again in the next consolidated email without this one.
+	Emails the mail server already has are left to finish, and counted as they end."""
+	rows = frappe.db.sql(
+		"""select r.name, r.parent, r.email_queue
+		from `tabPolicy Announcement Recipient` r
+		join `tabPolicy Announcement` a on a.name = r.parent
+		where a.policy = %s and r.status = 'Queued'""",
+		policy,
+		as_dict=True,
+	)
+	ours = {r.name for r in rows}
+	touched, again = set(), False
+	for r in rows:
+		if r.email_queue:
+			queue_status = frappe.db.get_value("Email Queue", r.email_queue, "status")
+			if queue_status and queue_status != "Not Sent":
+				continue
+			if queue_status == "Not Sent":
+				for other in frappe.get_all("Policy Announcement Recipient",
+				                            filters={"email_queue": r.email_queue, "status": "Queued"},
+				                            fields=["name", "parent"]):
+					if other.name not in ours:
+						frappe.db.set_value("Policy Announcement Recipient", other.name, "email_queue", None)
+						touched.add(other.parent)
+						again = True
+				frappe.db.delete("Email Queue Recipient", {"parent": r.email_queue})
+				frappe.db.delete("Email Queue", {"name": r.email_queue})
+		frappe.db.set_value("Policy Announcement Recipient", r.name, {"status": "Cancelled", "email_queue": None})
+		touched.add(r.parent)
+	for name in touched:
+		_recount(name)
+	if again:
+		dispatch_announcements()
+
+
 def refresh_email_statuses():
 	"""Hourly: read what the Email Queue did with each queued row, and retry failures."""
 	rows = frappe.db.sql(
@@ -389,7 +429,8 @@ def refresh_email_statuses():
 	touched = set()
 	for r in rows:
 		if r.queue_status == "Sent":
-			frappe.db.set_value("Policy Announcement Recipient", r.name, {"status": SENT})
+			# a retry that went through no longer carries the earlier failure
+			frappe.db.set_value("Policy Announcement Recipient", r.name, {"status": SENT, "error": None})
 		elif r.queue_status in ("Error", "Expired", "Partially Errored") or r.queue_status is None:
 			if cint(r.retries) < MAX_RETRIES:
 				# Only this row goes again; dispatch re-checks that the policy still applies.

@@ -507,14 +507,15 @@ def deactivate(policy_name):
 	                        filters={"policy": policy.name, "status": ["in", ["Scheduled", "Active"]]}, pluck="name"):
 		_set("Company Policy Version", v, {"status": "Inactive"})
 		_cancel_announcements({"policy_version": v})
+	from alpinos.policy_management import notify
+
+	notify.stop_announcements(policy.name)
 	_close_current({"policy": policy.name}, keep_read=False)
 	_set("Company Policy", policy.name, {"status": "Inactive", "update_in_progress": 0})
 	frappe.get_doc({
 		"doctype": "Comment", "comment_type": "Info", "reference_doctype": "Company Policy",
 		"reference_name": policy.name, "content": _("Policy deactivated on {0}").format(frappe.format(now, "Datetime")),
 	}).insert(ignore_permissions=True)
-	from alpinos.policy_management import notify
-
 	notify.refresh_policy_announcement(policy.name)
 
 
@@ -547,6 +548,7 @@ def apply_changes(policy, before):
 			# Hidden: no alerts, no emails; pending ones are no longer applicable (PM-036).
 			_close_current({"policy": policy.name})
 			_cancel_announcements({"policy": policy.name})
+			notify.stop_announcements(policy.name)
 		elif current:
 			sent = frappe.db.exists("Policy Announcement", {
 				"policy_version": current, "announcement_type": "Announcement",

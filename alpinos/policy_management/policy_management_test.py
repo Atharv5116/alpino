@@ -611,6 +611,32 @@ def _run():
 
 	check("PM-032 / PM-036 / PM-051: hidden and inactive policies stop everything", _hide_and_deactivate)
 
+	def _withdraw_waiting_email():
+		x = _policy(f, "Withdrawn", effective=add_days(nowdate(), 1))
+		y = _policy(f, "Kept", effective=add_days(nowdate(), 1))
+		for p in (x, y):
+			api.publish(p.name)
+			frappe.db.set_value("Company Policy Version", frappe.db.get_value("Company Policy", p.name, "latest_version"),
+			                    "effective_from", nowdate())
+		since = now_datetime()
+		jobs.run_daily()
+		email = f"{f.tag.lower()}.e3@example.com"
+		q = _queue_for(email, since)
+		_assert(len(q) == 1, f"one consolidated email first, got {len(q)}")
+		api.deactivate(x.name)
+		_assert(not frappe.db.exists("Email Queue", q[0].name), "the waiting email is withdrawn")
+		vx = frappe.db.get_value("Company Policy", x.name, "latest_version")
+		ann_x = frappe.db.get_value("Policy Announcement", {"policy_version": vx}, ["name", "announcement_status"], as_dict=True)
+		statuses = set(frappe.get_all("Policy Announcement Recipient", filters={"parent": ann_x.name}, pluck="status"))
+		_assert(statuses == {"Cancelled"} and ann_x.announcement_status == "Cancelled",
+		        f"deactivated policy: {statuses} {ann_x.announcement_status}")
+		again = _queue_for(email, since)
+		_assert(len(again) == 1, f"the other policy goes again, got {len(again)}")
+		msg = frappe.db.get_value("Email Queue", again[0].name, "message")
+		_assert(f"{f.tag} Kept" in msg and f"{f.tag} Withdrawn" not in msg, "only the policy still live")
+
+	check("PM-032 / 5.5: an email still waiting is withdrawn; the other policies in it go again", _withdraw_waiting_email)
+
 	def _revised_date():
 		p = frappe.get_doc("Company Policy", crit.name)
 		old = p.effective_from

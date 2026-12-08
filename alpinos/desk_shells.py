@@ -17,7 +17,7 @@ HR = "Alpino HRMS"
 # page-name prefixes, checked in order
 _PREFIXES = (
 	(GOODS_INWARD, ("purchase_",)),
-	(HR, ("attendance_batch_", "screening")),
+	(HR, ("attendance_batch_", "screening", "my-policies", "policy-")),
 	(SALES, ("sales-order", "ecom-sales-order", "pick_list_", "delivery_note_", "dispatch", "post-delivery",
 	         "invoice-", "offline-buyer")),
 	(STOCK, ("stock-entry-import", "stock-reconciliation-import")),
@@ -94,6 +94,10 @@ _ITEM_ROLES = {
 	(HR, "Leave Allocation"): _HR_TEAM,
 	(HR, "Shift Assignment"): _HR_TEAM,
 	(HR, "Attendance Summary"): _HR_TEAM,
+	# Employee Policy Management 11.2: employees see only Policies
+	(HR, "policy-management"): _HR_TEAM,
+	(HR, "Policy Category"): _HR_TEAM,
+	(HR, "Policy Acknowledgement Report"): _HR_TEAM,
 }
 # who sees every item a sidebar has, as Administrator does
 _SEES_ALL = "System Manager"
@@ -110,6 +114,9 @@ _ADOPTING_SHELLS = (SALES, STOCK, PRODUCTION, GOODS_INWARD, HR)
 # and Stock sidebars, so the Sales Order Report link landed in Selling.
 _SALES_DOCTYPES = ("Sales Order", "Pick List", "Delivery Note", "Goods Return Request", "Goods Return Reason",
                    "Opportunity", "Quotation")
+# The policy forms HR opens from Policy Management, so they stay in Alpino HRMS.
+_HR_DOCTYPES = ("Company Policy", "Company Policy Version", "Policy Category", "Policy Acknowledgement",
+                "Policy Announcement", "Policy Settings")
 
 
 def _item_allowed(shell, item, roles):
@@ -199,6 +206,9 @@ def extend_bootinfo(bootinfo):
 	if doctypes is not None and SALES in visible:
 		for doctype in _SALES_DOCTYPES:
 			doctypes[doctype] = SALES
+	if doctypes is not None and HR in visible:
+		for doctype in _HR_DOCTYPES:
+			doctypes[doctype] = HR
 
 	pages = canonical.get("Page")
 	if not pages:
