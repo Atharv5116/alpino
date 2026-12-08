@@ -1,0 +1,201 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-08 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "policy",
+  "policy_name",
+  "policy_version",
+  "version",
+  "company",
+  "announcement_col_2",
+  "announcement_type",
+  "effective_from",
+  "previous_effective_from",
+  "scheduled_email_date",
+  "announcement_status",
+  "sent_on",
+  "sent_by",
+  "counts_section",
+  "total_recipients",
+  "counts_col_2",
+  "successful_emails",
+  "counts_col_3",
+  "failed_emails",
+  "recipients_section",
+  "recipients"
+ ],
+ "fields": [
+  {
+   "fieldname": "policy",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Policy",
+   "options": "Company Policy",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "policy_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Policy Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_version",
+   "fieldtype": "Link",
+   "label": "Policy Version Record",
+   "options": "Company Policy Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Policy Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "announcement_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "announcement_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Announcement Type",
+   "options": "Announcement\nRevised Effective Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "label": "Effective From",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.announcement_type=='Revised Effective Date'",
+   "fieldname": "previous_effective_from",
+   "fieldtype": "Date",
+   "label": "Previous Effective From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scheduled_email_date",
+   "fieldtype": "Date",
+   "label": "Scheduled Email Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "announcement_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Announcement Status",
+   "options": "Not Scheduled\nScheduled\nProcessing\nSent\nPartially Sent\nFailed\nCancelled",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_on",
+   "fieldtype": "Datetime",
+   "label": "Sent On",
+   "read_only": 1
+  },
+  {
+   "default": "System",
+   "fieldname": "sent_by",
+   "fieldtype": "Data",
+   "label": "Sent By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "counts_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "total_recipients",
+   "fieldtype": "Int",
+   "label": "Total Recipients",
+   "read_only": 1
+  },
+  {
+   "fieldname": "counts_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "successful_emails",
+   "fieldtype": "Int",
+   "label": "Successful Emails",
+   "read_only": 1
+  },
+  {
+   "fieldname": "counts_col_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "failed_emails",
+   "fieldtype": "Int",
+   "label": "Failed Emails",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recipients_section",
+   "fieldtype": "Section Break",
+   "label": "Employee-wise Email Status"
+  },
+  {
+   "fieldname": "recipients",
+   "fieldtype": "Table",
+   "label": "Recipients",
+   "options": "Policy Announcement Recipient",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-08 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Policy Announcement",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "policy_name"
+}

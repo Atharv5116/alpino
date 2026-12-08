@@ -1,0 +1,257 @@
+{
+ "actions": [],
+ "autoname": "format:{policy}-V{version_no}",
+ "creation": "2026-12-08 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "policy",
+  "policy_name",
+  "company",
+  "policy_category",
+  "version_col_2",
+  "version",
+  "version_no",
+  "status",
+  "effective_from",
+  "published_on",
+  "published_by",
+  "activated_on",
+  "superseded_on",
+  "content_section",
+  "description",
+  "attachments",
+  "criteria_section",
+  "applicable_to",
+  "criteria",
+  "email_notification_section",
+  "scheduled_email_date",
+  "announcement_status",
+  "announcement_sent_on",
+  "announcement_sent_by",
+  "email_col_2",
+  "total_recipients",
+  "successful_emails",
+  "failed_emails"
+ ],
+ "fields": [
+  {
+   "fieldname": "policy",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Policy",
+   "options": "Company Policy",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "bold": 1,
+   "fieldname": "policy_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Policy Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_category",
+   "fieldtype": "Link",
+   "label": "Policy Category",
+   "options": "Policy Category",
+   "read_only": 1
+  },
+  {
+   "fieldname": "version_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Policy Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "version_no",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Version No",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Scheduled\nActive\nSuperseded\nInactive\nCancelled",
+   "read_only": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Effective From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_on",
+   "fieldtype": "Datetime",
+   "label": "Published On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_by",
+   "fieldtype": "Link",
+   "label": "Published By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "activated_on",
+   "fieldtype": "Datetime",
+   "label": "Became Applicable On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "superseded_on",
+   "fieldtype": "Datetime",
+   "label": "Superseded On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_section",
+   "fieldtype": "Section Break",
+   "label": "Policy Content"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Text Editor",
+   "label": "Description",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attachments",
+   "fieldtype": "Table",
+   "label": "Attachments",
+   "options": "Company Policy Version Attachment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "criteria_section",
+   "fieldtype": "Section Break",
+   "label": "Policy Assignment Criteria"
+  },
+  {
+   "fieldname": "applicable_to",
+   "fieldtype": "Data",
+   "label": "Applicable To",
+   "read_only": 1
+  },
+  {
+   "fieldname": "criteria",
+   "fieldtype": "Small Text",
+   "label": "Assignment Criteria",
+   "read_only": 1
+  },
+  {
+   "collapsible": 0,
+   "fieldname": "email_notification_section",
+   "fieldtype": "Section Break",
+   "label": "Email Notification Details"
+  },
+  {
+   "fieldname": "scheduled_email_date",
+   "fieldtype": "Date",
+   "label": "Scheduled Email Date",
+   "read_only": 1
+  },
+  {
+   "default": "Not Scheduled",
+   "fieldname": "announcement_status",
+   "fieldtype": "Select",
+   "label": "Announcement Status",
+   "options": "Not Scheduled\nScheduled\nProcessing\nSent\nPartially Sent\nFailed\nCancelled",
+   "read_only": 1
+  },
+  {
+   "fieldname": "announcement_sent_on",
+   "fieldtype": "Datetime",
+   "label": "Announcement Sent On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "announcement_sent_by",
+   "fieldtype": "Data",
+   "label": "Announcement Sent By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_recipients",
+   "fieldtype": "Int",
+   "label": "Total Recipients",
+   "read_only": 1
+  },
+  {
+   "fieldname": "successful_emails",
+   "fieldtype": "Int",
+   "label": "Successful Emails",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failed_emails",
+   "fieldtype": "Int",
+   "label": "Failed Emails",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-08 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Company Policy Version",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "policy_name",
+ "track_changes": 0
+}

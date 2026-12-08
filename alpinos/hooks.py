@@ -256,6 +256,8 @@ after_migrate = [
 	"alpinos.company_scope.setup.setup",
 	"alpinos.default_present.setup_default_present_field",
 	"alpinos.employee_suspension.setup_suspension_date_field",
+	# Employee Policy Management: First ERP Login / Policy Employee Type on Employee, sample categories.
+	"alpinos.policy_management.setup.setup",
 	"alpinos.employee_onboarding_custom_fields.setup_employee_onboarding_custom_fields",
 	"alpinos.employee_field_visibility.execute",
 	"alpinos.employee_onboarding_client_scripts.create_employee_onboarding_client_scripts",
@@ -1071,6 +1073,9 @@ doc_events = {
 			"alpinos.approval_access.grant_rm_role_for_employee",
 			# HRMS v16 reads holidays only from Holiday List Assignments; see hrms_compat.
 			"alpinos.hrms_compat.bridge_employee_holiday_list",
+			# Employee Policy Management: a change of company, department, designation,
+			# employment type or status re-evaluates the employee's policies (4.2.7).
+			"alpinos.policy_management.engine.on_employee_update",
 		]
 	},
 	"Work From Home Request": {
@@ -1168,6 +1173,15 @@ scheduler_events = {
 		# auto-attendance finds an Attendance already there and skips it.
 		"15 1 * * *": [
 			"alpinos.default_present.run_daily"
+		],
+		# Employee Policy Management: versions becoming effective today (records, deadlines,
+		# announcement emails), then overdue acknowledgements and their emails.
+		"10 0 * * *": [
+			"alpinos.policy_management.jobs.run_daily"
+		],
+		# Employee Policy Management: announcement email results and automatic retries.
+		"25 * * * *": [
+			"alpinos.policy_management.jobs.run_hourly"
 		]
 	}
 }
@@ -1185,7 +1199,11 @@ extend_bootinfo = [
 ]
 
 # Company-wise access: the `company` default follows the active company after a login.
-on_session_creation = ["alpinos.company_scope.active.on_session_creation"]
+on_session_creation = [
+	"alpinos.company_scope.active.on_session_creation",
+	# Employee Policy Management: the first ERP login is recorded and a joiner's policies assigned.
+	"alpinos.policy_management.engine.on_session_creation",
+]
 
 # Testing
 # -------
