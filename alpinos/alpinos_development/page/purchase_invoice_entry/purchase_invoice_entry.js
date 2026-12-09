@@ -174,7 +174,8 @@ var PurchaseInvoiceEntry = class {
 		ro('.field-supplier', 'supplier_name', 'Supplier Name', 'Data', null,
 			doc.supplier_name || doc.supplier);
 		ed('.field-bill-no', { fieldname: 'bill_no', label: 'Supplier Invoice Number', fieldtype: 'Data', reqd: 1 });
-		ed('.field-bill-date', { fieldname: 'bill_date', label: 'Supplier Invoice Date', fieldtype: 'Date', reqd: 1 });
+		// PI-86: today or an earlier date (Direct and Normal invoices); the server refuses a later one too
+		ed('.field-bill-date', { fieldname: 'bill_date', label: 'Supplier Invoice Date', fieldtype: 'Date', reqd: 1, max_date: frappe.datetime.str_to_obj(frappe.datetime.get_today()) });
 
 		// The note names WHERE the credit days came from. The same date can come off this
 		// invoice, off the Purchase Order it bills, or off the supplier default, and a due
@@ -715,6 +716,8 @@ var PurchaseInvoiceEntry = class {
 				{
 					fieldname: 'payment_date', fieldtype: 'Date', label: __('Payment Date'),
 					default: frappe.datetime.get_today(), reqd: 1,
+					// PI-91: today or an earlier date; the server refuses a later one too
+					max_date: frappe.datetime.str_to_obj(frappe.datetime.get_today()),
 				},
 				{ fieldname: 'col_1', fieldtype: 'Column Break' },
 				{

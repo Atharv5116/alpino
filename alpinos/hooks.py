@@ -305,6 +305,7 @@ after_migrate = [
 	"alpinos.ecom_sales_order_custom_fields.setup_ecom_sales_order_fields",
 	# Changes(HP) #127: the unique Customer's Purchase Order claim on Sales Order
 	"alpinos.so_po_guard.setup_fields",
+	"alpinos.item_hsn.setup",
 	"alpinos.sales_order_offline_buyer.ensure_customer_title_in_link",
 	"alpinos.post_delivery_custom_fields.setup_post_delivery_fields",
 	"alpinos.forced_close.setup_forced_close_fields",
@@ -584,6 +585,9 @@ doc_events = {
 	"Purchase Invoice": {
 		# Financial-year-wise ID (POR- / INW- / GRN- / PIV- ...).
 		"before_insert": "alpinos.purchase.naming.before_insert",
+		# PI-86 / PI-91: before ERPNext's own validate, whose due-date check would otherwise
+		# answer a future Supplier Invoice Date with "Due Date cannot be before ..." first.
+		"before_validate": "alpinos.purchase.purchase_invoice.before_validate",
 		"validate": [
 			# GST from each line's GST % first: the payable / pending figures the module
 			# derives next are read from the grand total this produces.
@@ -923,15 +927,23 @@ doc_events = {
 	},
 	"Item": {
 		"before_insert": "alpinos.item_sequence.reorder_on_insert",
-		"before_save": "alpinos.item_sequence.reorder_on_save",
+		"before_save": [
+			"alpinos.item_sequence.reorder_on_save",
+			"alpinos.item_hsn.restore",
+		],
 		"validate": [
 			"alpinos.product_bundle_sync.force_bundle_non_stock",
 			# IM-01..IM-10. Server-side because depends_on / mandatory_depends_on are
 			# client-only, so the API and imports would otherwise walk straight past them.
 			"alpinos.production.item_rules.apply_item_rules",
 			"alpinos.item_mrp.item_validate",
+			# PI-92: a template (Has Variant) needs no HSN/SAC; before India Compliance's check
+			"alpinos.item_hsn.before_ic",
 		],
-		"on_update": "alpinos.product_bundle_sync.sync_item_product_bundle",
+		"on_update": [
+			"alpinos.product_bundle_sync.sync_item_product_bundle",
+			"alpinos.item_hsn.sync_done",
+		],
 	},
 	"Work Order": {
 		# SPO-02: a Sub PO is made by approving a Parent, never by hand. A Work Order with

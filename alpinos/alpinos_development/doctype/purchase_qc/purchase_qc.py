@@ -199,6 +199,8 @@ class PurchaseQC(Document):
 		self._sync_items_from_inward()
 		self._ensure_child_names()
 		self._bind_child_rows()
+		# PI-88: after binding, so each sample row reads ITS line's batch (split lines differ)
+		self._fill_sample_supplier_batches()
 		self._validate_vehicle_inspection()
 		self._validate_material_inspection()
 		self._validate_packaging_inspection()
@@ -373,17 +375,37 @@ class PurchaseQC(Document):
 		self._fill_sample_supplier_batches()
 
 	def _fill_sample_supplier_batches(self):
-		"""A sample row with no Supplier Batch takes its QC line's (from the inward)."""
-		lines = {line.name: line for line in self.get("items") or []}
+		"""Each sample row shows the Supplier Batch of the QC line it is drawn from.
+
+		Purchase Flow PI-88 (PQC-2627-00018): an inward line split by batch arrives as one QC
+		line per split, so one SKU sits on several lines with different batches. The row used
+		to take the FIRST line of its SKU whenever its batch was blank, and kept whatever it
+		got, so every sample of a split SKU showed the first split's batch (or none).
+
+		Now the row's line decides: the bound line (qc_item), else the Line it names
+		(qc_item_idx), else the SKU's only line. When that line carries a batch the row shows
+		it, as the decision table does (fetched, not typed). A SKU on several lines with no
+		Line chosen gets no guessed batch. A batch typed where the line has none is kept."""
+		items = list(self.get("items") or [])
+		lines = {line.name: line for line in items}
+		by_idx = {cint(line.idx): line for line in items}
 		by_item = {}
-		for line in self.get("items") or []:
-			by_item.setdefault(line.item_code, line)
+		for line in items:
+			by_item.setdefault(line.item_code, []).append(line)
 		for row in self.get("sample_testing") or []:
-			if (row.get("supplier_batch_no") or "").strip():
-				continue
-			line = lines.get(row.get("qc_item")) or by_item.get(row.get("item_code"))
-			if line and line.get("supplier_batch_no"):
+			line = lines.get(row.get("qc_item"))
+			if line is None and cint(row.get("qc_item_idx")):
+				named = by_idx.get(cint(row.qc_item_idx))
+				line = named if named is not None and named.item_code == row.get("item_code") else None
+			carrying = by_item.get(row.get("item_code")) or []
+			if line is None and len(carrying) == 1:
+				line = carrying[0]
+			if line is not None and line.get("supplier_batch_no"):
 				row.supplier_batch_no = line.supplier_batch_no
+			elif line is None and len(carrying) > 1:
+				# no line yet: drop a batch that only came from guessing one of the SKU's lines
+				if (row.get("supplier_batch_no") or "") in {c.get("supplier_batch_no") for c in carrying if c.get("supplier_batch_no")}:
+					row.supplier_batch_no = None
 
 	def _ensure_child_names(self):
 		"""Name rows this controller appended during validate.

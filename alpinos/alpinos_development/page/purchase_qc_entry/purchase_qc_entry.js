@@ -461,7 +461,8 @@ var PurchaseQCEntry = class {
 		return [{ value: '', label: '' }].concat(
 			(this.tables.decision || []).map((r, i) => ({
 				value: String(i + 1),
-				label: `${i + 1} · ${r.item_code || ''}`,
+				// PI-88: a line split by batch repeats the SKU, so the batch tells the lines apart
+				label: `${i + 1} · ${r.item_code || ''}${r.supplier_batch_no ? ' · ' + r.supplier_batch_no : ''}`,
 			}))
 		);
 	}
@@ -482,13 +483,15 @@ var PurchaseQCEntry = class {
 		let next = current;
 		if (lines.length === 1) next = lines[0];
 		else if (current && !lines.includes(current)) next = '';
-		if (next === current) return;
-		if (current && next) {
-			this._toast(__('Line {0} is not {1}; set to line {2}.', [current, data.item_code, next]), 'orange');
+		if (next !== current) {
+			if (current && next) {
+				this._toast(__('Line {0} is not {1}; set to line {2}.', [current, data.item_code, next]), 'orange');
+			}
+			data.qc_item_idx = next;
+			const c = this.fields[`${key}_qc_item_idx_${idx}`];
+			if (c) c.set_value(next);
 		}
-		data.qc_item_idx = next;
-		const c = this.fields[`${key}_qc_item_idx_${idx}`];
-		if (c) c.set_value(next);
+		// PI-88: also when the Line was picked by hand; it used to return before this
 		this._fill_sample_batch(key, idx, data);
 	}
 
@@ -572,15 +575,29 @@ var PurchaseQCEntry = class {
 		if ($tr.length) this._apply_sticker_kind($tr, data);
 	}
 
-	/** A sample row with no Supplier Batch takes its QC line's (fetched from the inward). */
+	/**
+	 * A sample row shows the Supplier Batch of the QC line it is drawn from (PI-88).
+	 *
+	 * The row's Line decides, else the SKU's only line. A SKU split over several lines with
+	 * no Line chosen gets no guessed batch (it used to take the first split's). A batch typed
+	 * where the line has none is kept. The server applies the same rule on save
+	 * (_fill_sample_supplier_batches).
+	 */
 	_fill_sample_batch(key, idx, data) {
-		if (key !== 'sample' || (data.supplier_batch_no || '').trim()) return;
-		const line = (this.tables.decision || [])[cint(data.qc_item_idx) - 1]
-			|| (this.tables.decision || []).find((r) => r.item_code === data.item_code);
-		if (!line || !line.supplier_batch_no) return;
-		data.supplier_batch_no = line.supplier_batch_no;
+		if (key !== 'sample') return;
+		const decision = this.tables.decision || [];
+		const carrying = decision.filter((r) => r.item_code === data.item_code);
+		let line = decision[cint(data.qc_item_idx) - 1];
+		if (line && line.item_code !== data.item_code) line = null;
+		if (!line && carrying.length === 1) line = carrying[0];
+		const now = data.supplier_batch_no || '';
+		let next = now;
+		if (line && line.supplier_batch_no) next = line.supplier_batch_no;
+		else if (!line && carrying.length > 1 && carrying.some((r) => r.supplier_batch_no && r.supplier_batch_no === now)) next = '';
+		if (next === now) return;
+		data.supplier_batch_no = next;
 		const c = this.fields[`${key}_supplier_batch_no_${idx}`];
-		if (c) c.set_value(data.supplier_batch_no);
+		if (c) c.set_value(next);
 	}
 
 	add_row(key, data) {

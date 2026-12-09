@@ -34,7 +34,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate, now_datetime
+from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from alpinos.company_scope.helpers import assert_company, assert_open, has_company_role
 from alpinos.purchase import constants as C
@@ -609,6 +609,42 @@ def validate(doc, method=None):
 		_log_rate_changes(doc)
 
 
+def before_validate(doc, method=None):
+	if is_module_invoice(doc):
+		_validate_no_future_dates(doc)
+
+
+def _validate_no_future_dates(doc):
+	"""Purchase Flow PI-86 / PI-91: the Supplier Invoice Date (Direct and Normal invoices) and
+	a payment's Payment Date are today or earlier. Checked only when the date is entered or
+	changed, so an older record that already holds one is not blocked on its next save."""
+	today = getdate(nowdate())
+	before = doc.get_doc_before_save() if not doc.is_new() else None
+
+	if doc.get("bill_date") and getdate(doc.bill_date) > today:
+		if not before or getdate(before.get("bill_date") or "1900-01-01") != getdate(doc.bill_date):
+			frappe.throw(
+				_("Supplier Invoice Date {0} is in the future. Pick today or an earlier date.").format(
+					frappe.format(doc.bill_date, "Date")
+				),
+				title=_("Invoice Date in the Future"),
+			)
+
+	old = {r.name: r.get("payment_date") for r in (before.get("custom_payment_references") or [])} if before else {}
+	for row in doc.get("custom_payment_references") or []:
+		if not row.get("payment_date") or getdate(row.payment_date) <= today:
+			continue
+		was = old.get(row.name)
+		if was and getdate(was) == getdate(row.payment_date):
+			continue
+		frappe.throw(
+			_("Row {0}: Payment Date {1} is in the future. Pick today or an earlier date.").format(
+				row.idx, frappe.format(row.payment_date, "Date")
+			),
+			title=_("Payment Date in the Future"),
+		)
+
+
 def _reference_rates(doc):
 	"""{row name: the rate the line was received / ordered at} -- the GRN's, else the PO's."""
 	pr_rows = [r.pr_detail for r in doc.get("items") or [] if r.get("pr_detail")]
@@ -686,6 +722,8 @@ def before_update_after_submit(doc, method=None):
 		return
 	_assert_purchase_sections_unchanged(doc)
 	_guard_payment_rows(doc)
+	# PI-91: Add Payment saves a SUBMITTED invoice, where validate() does not run
+	_validate_no_future_dates(doc)
 	_validate_payment_rows(doc)
 	recompute_payment_state(doc)
 
