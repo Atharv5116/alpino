@@ -188,8 +188,12 @@ def _hp121_127():
 		return
 	cust, mrp = f.customer, f.mrp
 
+	from alpinos.sales_order_api import get_box_conversion_factor
+
+	box = flt(get_box_conversion_factor(f.item))  # a Box UOM item is ordered in whole boxes
+
 	def _order(po, pct=12.5):
-		items = [{"item_code": f.item, "qty": 4, "custom_customer_mrp": mrp,
+		items = [{"item_code": f.item, "qty": box or 4, "custom_customer_mrp": mrp,
 		          "custom_selling_price": flt(mrp * (1 - pct / 100.0), 2),
 		          "margin_percent": pct, "flat_discount": pct, "custom_gst_percent": f.gst, "warehouse": f.warehouse}]
 		out = API.create_ecom_sales_order(
