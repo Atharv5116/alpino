@@ -210,7 +210,7 @@ def _requests_and_real_days():
 		_assert(it["leave_halves"] == [{"period": "First Half", "leave_type": "Unpaid"}, {"period": "Second Half", "leave_type": "Casual"}], it.get("leave_halves"))
 		_assert([h["kind"] for h in it["halves"]] == ["leave", "leave"], it.get("halves"))
 
-	check("two half leaves of different types (real applications): box L purple, hover names both halves", _two_types_show_leave)
+	check("two half leaves of different types (real applications): box L purple, the day's details name both halves", _two_types_show_leave)
 
 	def _cancelled_leave_reverts():
 		frappe.db.delete("Leave Application", {"employee": emp, "from_date": day})
@@ -280,7 +280,19 @@ def _page():
 		render = js[js.index("function renderCalendar"):js.index("function loadMonth")]
 		_assert('<span class="dn">\' + d + "</span>" + byDate' in render, "L not right after the date")
 		_assert('m !== "L"' in render, "L also drawn top-right")
-		_assert("it.leave_halves" in js and "h.period" in js, "hover does not name the two halves")
+		_assert("it.leave_halves" in js and "h.period" in js, "the day's details do not name the two halves")
 		_assert(".mw-day .mk" in css, "symbol style")
 
-	check("page: L right after the date, other symbols top-right, hover names both half leaves", _l_by_date)
+	check("page: L right after the date, other symbols top-right, the day's details name both half leaves", _l_by_date)
+
+	def _click_bar():
+		render = js[js.index("function renderCalendar"):js.index("function loadMonth")]
+		_assert('id="mw-sel"' in html, "no Selected Date bar under the calendar")
+		_assert(html.index('id="mw-cal"') < html.index('id="mw-sel"') < html.index('class="mw-legend"'), "bar not right under the days")
+		_assert("tooltip(" not in js and '" title="\' + esc(' not in render, "day still carries hover text")
+		_assert('addEventListener("click", pick)' in render and "selectDay(view.sel === el.dataset.key ? null" in render, "click does not open / close the bar")
+		sel = js[js.index("function selectDay"):js.index("function renderCalendar")]
+		_assert("lk.label" in sel and "dayDetails(it, key)" in sel, "bar lacks the Final Status or the details")
+		_assert(".mw-day.sel" in css and ".mw-selbar" in css and "cursor: pointer" in css, "click styles")
+
+	check("page: clicking a day opens its details under the calendar (status, both half leaves, In / Out); no hover text", _click_bar)

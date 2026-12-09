@@ -475,7 +475,7 @@ function renderPulse() {
 }
 
 /* --------------------------------------------------------------------- the month */
-const view = { y: 0, m: 0 };
+const view = { y: 0, m: 0, sel: null };
 function monthKey(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1); }
 function fetchMonth(y, m, cb) {
   const k = y + "-" + pad2(m);
@@ -494,24 +494,55 @@ function shortHours(it, key) {
   return it.worked_minutes + 1 < need;
 }
 
-// The day's hover text: date, the sheet's Final Status, In / Out, hours worked, and the short
-// flags Work From Home, Late, Early Out, Out of Geo (Hetvi 3 Dec). Two half-day leaves on one
-// date show L in the box; the hover names each half's leave type (Hetvi 9 Dec).
-function tooltip(it, key) {
-  const lk = it.look || {};
-  const parts = [key, lk.label || it.status || "Not Marked"];
+// Clicking a day opens the Selected Date bar under the calendar (Hetvi 9 Dec: click, not
+// hover, as the first My Workday design had): the sheet's Final Status, each half's leave
+// type when two half leaves of different types fall on the date, shift, In / Out (late by),
+// hours worked against the day's need, and the day's flags. Clicking the same day closes it.
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function dayDetails(it, key) {
+  const parts = [];
   if (it.leave_halves && it.leave_halves.length === 2) {
     parts.push(it.leave_halves.map((h) => (h.period || "Half Day") + ": " + h.leave_type).join(", "));
+  } else if (it.leave_type && (it.status === "On Leave" || (it.look && (it.look.marks || []).indexOf("L") !== -1))) {
+    parts.push(leaveName(it.leave_type));
   }
-  parts.push("In: " + (hhmm(it.check_in) || "\u2014") + " Out: " + (hhmm(it.check_out) || "\u2014"));
-  if (it.worked_minutes != null && it.worked_minutes >= 0) parts.push(hm(it.worked_minutes) + " worked");
+  if (it.holiday) parts.push(it.weekly_off ? "Week Off" : (it.holiday_name || "Holiday"));
+  if (it.shift) parts.push("Shift: " + it.shift + (it.shift_start && it.shift_end ? " (" + it.shift_start + " to " + it.shift_end + ")" : ""));
+  if (it.check_in || it.check_out) {
+    parts.push("In: " + (ampm(it.check_in) || "—") + (it.late_coming && it.check_in ? " (late by " + hm(it.late_minutes) + ")" : ""));
+    parts.push("Out: " + (it.check_out ? ampm(it.check_out) : (key === todayKey ? "pending" : "missing")));
+  }
+  if (it.worked_minutes != null && it.worked_minutes >= 0) {
+    parts.push(hm(it.worked_minutes) + " worked" + (it.required_minutes ? " of " + hm(it.required_minutes) : ""));
+  }
   const flags = [];
-  if (it.wfh) flags.push("Work From Home");
-  if (it.late_coming && it.check_in) flags.push("Late");
+  if (it.wfh) flags.push("Work From Home" + (it.wfh_half ? " (half day)" : ""));
+  if (it.look && (it.look.marks || []).indexOf("R") !== -1) flags.push("Attendance Request approved");
+  if (it.regularized) flags.push("Regularized");
   if (it.check_out && shortHours(it, key)) flags.push("Early Out");
-  if (it.out_of_geo) flags.push("Out of Geo");
-  if (flags.length) parts.push(flags.join(", "));
-  return parts.join(" \u2014 ");
+  if (it.out_of_geo) flags.push("Punch outside the geo-fence" + (it.geo_reason ? " (" + it.geo_reason + ")" : ""));
+  return parts.concat(flags);
+}
+
+function selectDay(key) {
+  const bar = q("#mw-sel");
+  if (!bar) return;
+  q("#mw-cal").querySelectorAll(".mw-day.sel").forEach((e) => { e.classList.remove("sel"); e.setAttribute("aria-expanded", "false"); });
+  view.sel = key || null;
+  if (!key) { bar.style.display = "none"; bar.innerHTML = ""; return; }
+  const el = q('#mw-cal .mw-day[data-key="' + key + '"]');
+  if (el) { el.classList.add("sel"); el.setAttribute("aria-expanded", "true"); }
+  const it = (monthData[key.slice(0, 7)] || {})[key] || {};
+  const lk = it.look || {};
+  const tone = TONE[lk.tone] || TONE.none;
+  const dt = new Date(key + "T00:00:00");
+  const label = lk.label || it.status || (key > todayKey ? "Upcoming" : "Not Marked");
+  const parts = dayDetails(it, key);
+  bar.innerHTML = '<span class="dd">' + dt.getDate() + "</span>" +
+    "<b>" + WD[dt.getDay()] + ", " + dt.getDate() + " " + MON[dt.getMonth()] + " " + dt.getFullYear() + "</b>" +
+    '<span class="st" style="background:' + tone[0] + ";border-color:" + tone[1] + ";color:" + tone[2] + '">' + esc(label) + "</span>" +
+    '<span class="x">' + esc(parts.join(" · ") || (key > todayKey ? "Upcoming" : "Nothing recorded")) + "</span>";
+  bar.style.display = "";
 }
 
 function renderCalendar(days) {
@@ -537,10 +568,17 @@ function renderCalendar(days) {
     if (badges) body += '<span class="bdgs">' + badges + "</span>";
     if (it.check_in || it.check_out) body += '<span class="tm">' + esc((hhmm(it.check_in) || "\u2014") + " \u2192 " + (hhmm(it.check_out) || "\u2014")) + "</span>";
     const cls = "mw-day" + (key === todayKey ? " today" : "") + (late ? " late" : "");
-    html += '<div class="' + cls + '" data-key="' + key + '" style="' + style + '" title="' + esc(tooltip(it, key)) + '">' +
+    html += '<div class="' + cls + '" data-key="' + key + '" style="' + style + '" role="button" tabindex="0" aria-expanded="false">' +
       '<span class="hd"><span class="dl"><span class="dn">' + d + "</span>" + byDate + '</span><span class="ic">' + icons + "</span></span>" + body + "</div>";
   }
   cal.innerHTML = html;
+  cal.querySelectorAll(".mw-day[data-key]").forEach((el) => {
+    const pick = () => selectDay(view.sel === el.dataset.key ? null : el.dataset.key);
+    el.addEventListener("click", pick);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  });
+  // a refresh of the same month (after a punch) keeps the open day; another month closes it
+  selectDay(view.sel && view.sel.slice(0, 7) === keyOf(view.y, view.m, 1).slice(0, 7) ? view.sel : null);
 }
 
 function loadMonth(y, m, force) {
