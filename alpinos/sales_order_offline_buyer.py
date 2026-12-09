@@ -5,7 +5,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, strip_html
 
 
 def _customers_with_offline_buyer_master_query(txt, start, page_len, channel=None, parents_only=False):
@@ -773,9 +773,48 @@ def _ensure_address_doc(
 	addr.country = country_name
 	addr.pincode = _nz(pincode)
 	addr.append("links", {"link_doctype": "Customer", "link_name": customer})
-	_insert_address_resilient(addr)
+
+	skipped = frappe.flags.get("alp_skipped_addresses")
+	if skipped is None:
+		_insert_address_resilient(addr)
+		return addr.name
+
+	# Family sync for the entry pages (see _offline_buyer_address_sync): India Compliance
+	# refuses an Indian Address without a valid State, or with a PIN outside that State.
+	# One such row on one site's Buyer Master used to stop the whole family loading, with
+	# no hint of which row. Skip that row, keep its message out of the response, and let
+	# the caller name it.
+	log = getattr(frappe.local, "message_log", None)
+	mark = len(log) if log is not None else 0
+	frappe.db.savepoint("alp_buyer_address")
+	try:
+		_insert_address_resilient(addr)
+	except frappe.ValidationError as e:
+		frappe.db.rollback(save_point="alp_buyer_address")
+		if log is not None:
+			del log[mark:]
+		skipped.append({"site": site_name, "error": strip_html(str(e)).strip()})
+		return None
 
 	return addr.name
+
+
+def _warn_skipped_addresses(skipped):
+	"""One orange alert naming the Buyer Master rows the family sync had to skip."""
+	lines = []
+	for s in skipped[:5]:
+		where = s.get("buyer_master") or ""
+		if s.get("site"):
+			where = "{0}, site {1}".format(where, s["site"]) if where else s["site"]
+		lines.append("{0}: {1}".format(where, s.get("error") or _("address not valid")))
+	if len(skipped) > 5:
+		lines.append(_("and {0} more").format(len(skipped) - 5))
+	frappe.msgprint(
+		_("Some Buyer Master addresses were not loaded. Fix them on the Buyer Master:")
+		+ "<br>" + "<br>".join(frappe.utils.escape_html(l) for l in lines),
+		indicator="orange",
+		alert=True,
+	)
 
 
 def _offline_buyer_addresses_for_addresses_table(obm_doc):
@@ -997,15 +1036,29 @@ def _offline_buyer_address_sync(customer: str):
 
 	default_billing = default_shipping = None
 	first_billing = first_shipping = None
-	for master_name in masters:
-		doc = frappe.get_doc("Buyer Master", master_name)
-		mapped = _offline_buyer_addresses_for_addresses_table(doc)
-		billing = mapped["billing_default"]
-		shipping = _ensure_shipping_address_from_obm(doc, billing) or billing
-		if first_billing is None and billing:
-			first_billing, first_shipping = billing, (shipping or billing)
-		if master_name == own_master:
-			default_billing, default_shipping = billing, (shipping or billing)
+	# A row India Compliance refuses is skipped and named, not fatal (_ensure_address_doc).
+	owns_flag = frappe.flags.get("alp_skipped_addresses") is None
+	if owns_flag:
+		frappe.flags.alp_skipped_addresses = []
+	skipped = frappe.flags.alp_skipped_addresses
+	try:
+		for master_name in masters:
+			start = len(skipped)
+			doc = frappe.get_doc("Buyer Master", master_name)
+			mapped = _offline_buyer_addresses_for_addresses_table(doc)
+			billing = mapped["billing_default"]
+			shipping = _ensure_shipping_address_from_obm(doc, billing) or billing
+			for s in skipped[start:]:
+				s["buyer_master"] = master_name
+			if first_billing is None and billing:
+				first_billing, first_shipping = billing, (shipping or billing)
+			if master_name == own_master:
+				default_billing, default_shipping = billing, (shipping or billing)
+	finally:
+		if owns_flag:
+			frappe.flags.alp_skipped_addresses = None
+	if owns_flag and skipped:
+		_warn_skipped_addresses(skipped)
 
 	# The customer's own master had no usable address → fall back to the first that did.
 	if default_billing is None:
