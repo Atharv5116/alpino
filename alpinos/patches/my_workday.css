@@ -88,6 +88,10 @@
 .mw-day .dn { font-weight: 600; font-size: 13px; color: #111827; }
 .mw-day .ic { display: inline-flex; align-items: center; gap: 3px; flex: none; line-height: 1; }
 .mw-day .ic svg { width: 14px; height: 14px; display: block; }
+.mw-day .dl { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.mw-day .mk { color: var(--ink, #475569); font-size: 11.5px; font-weight: 700; line-height: 1; font-style: normal; display: inline-flex; align-items: center; }
+.mw-day .mk svg { width: 13px; height: 13px; display: block; }
+.mw-day .nil { color: #a3a9b1; }
 .mw-day .nm { font-size: 9.5px; color: #6b7280; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .mw-day .bdgs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 1px; }
 .mw-day .tm { font-size: 9.5px; color: #6b7280; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -96,7 +100,8 @@
 .mw-legend { margin-top: 16px; font-size: 10px; color: #8b929c; display: flex; flex-wrap: wrap; gap: 12px 16px; padding-top: 14px; border-top: 1px solid #f0f1f3; }
 .mw-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .mw-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
-.mw-legend i.wide { width: 22px; }
+.mw-legend i.sw { width: 16px; height: 16px; border: 1px solid; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; font-style: normal; line-height: 1; }
+.mw-legend i.sw svg { width: 11px; height: 11px; display: block; }
 .mw-legend .ico svg { width: 14px; height: 14px; display: block; }
 
 /* regularization and leave balances: number cards in one row */
@@ -149,6 +154,8 @@
   .mw-day .hd { flex-wrap: wrap; row-gap: 2px; }
   .mw-day .ic { gap: 1px; }
   .mw-day .ic svg { width: 10px; height: 10px; }
+  .mw-day .mk { font-size: 9.5px; }
+  .mw-day .mk svg { width: 10px; height: 10px; }
   .mw-nc .t { white-space: normal; line-height: 1.3; }
   .mw-day.late::after { content: ""; position: absolute; bottom: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: #cf9f63; }
   .mw-nc .v { font-size: 18px; }

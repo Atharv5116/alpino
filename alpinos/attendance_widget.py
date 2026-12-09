@@ -254,6 +254,10 @@ def get_monthly_attendance(year: Optional[int] = None, month: Optional[int] = No
 	leave_days = _get_leave_days(employee, start_date, end_date)
 	wfh_days = _get_wfh_days(employee, start_date, end_date)
 	outside_geo = _get_outside_geo_map(employee, start_date, end_date)
+	request_days = _get_request_days(employee, start_date, end_date)
+	emp = frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"], as_dict=True) or {}
+	joined = getdate(emp.get("date_of_joining")) if emp.get("date_of_joining") else None
+	relieved = getdate(emp.get("relieving_date")) if emp.get("relieving_date") else None
 
 	result = {}
 	threshold_cache = {}
@@ -313,6 +317,37 @@ def get_monthly_attendance(year: Optional[int] = None, month: Optional[int] = No
 
 		geo = outside_geo.get(current) if not wf else None
 
+		# Two half-day leaves on this date (first + second half): a whole day of leave. The
+		# box shows L; the hover names each half's leave type.
+		two = (lv or {}).get("two_halves")
+		if two:
+			halves = [{"kind": "leave", "label": f"Leave ({h['leave_type']})"} for h in two]
+
+		need_full = required_minutes
+		if need_full is None:
+			need_full = 240 if current.weekday() == 5 else 480
+		leave_full = bool(two) or status == "On Leave" or bool(lv and not lv["half"])
+		look = _day_look({
+			"day": current,
+			"today": today,
+			"status": status,
+			"employed": (not joined or current >= joined) and (not relieved or current <= relieved),
+			"leave_full": leave_full,
+			"leave_half": not leave_full and any(h["kind"] == "leave" for h in (halves or [])),
+			"leave_first": bool(halves) and halves[0]["kind"] == "leave",
+			"wfh": bool(wf) or status == "Work From Home",
+			"wfh_half": bool(wf and wf["half"]),
+			"holiday": current in holidays,
+			"weekly_off": bool((holiday_info.get(current) or {}).get("weekly_off")),
+			"punches": "both" if worked_minutes is not None else ("one" if (check_in_str or check_out_str) else "none"),
+			"worked": worked_minutes,
+			"need_full": need_full,
+			"need_half": _half_day_minutes(shift["name"] if shift else None, current, need_full, threshold_cache),
+			"request": request_days.get(current),
+			"late": bool(late_coming and check_in_str),
+			"geo": bool(geo),
+		})
+
 		result[date_str] = {
 			"status": status,
 			"check_in": check_in_str,
@@ -337,6 +372,8 @@ def get_monthly_attendance(year: Optional[int] = None, month: Optional[int] = No
 			"late_marking": 1 if shift and shift["late_on"] else 0,
 			"out_of_geo": 1 if geo else 0,
 			"geo_reason": (geo or {}).get("reason") if geo else None,
+			"look": look,
+			"leave_halves": two or None,
 		}
 		current = add_days(current, 1)
 
@@ -606,14 +643,41 @@ def _get_leave_days(employee, from_date, to_date):
 			getdate(a.from_date) if a.half_day and a.from_date == a.to_date else None
 		)
 		while day <= last:
-			out[day] = {
+			entry = {
 				"name": a.name,
 				"leave_type": a.leave_type,
 				"half": day == half_on,
 				"period": a.get("custom_half_day_period") if day == half_on else None,
 			}
+			out[day] = _with_other_half(out.get(day), entry)
 			day = add_days(day, 1)
 	return out
+
+
+_HALF_ORDER = {"First Half": 0, "Second Half": 1}
+
+
+def _with_other_half(prev, entry):
+	"""The day's leave once `entry` is added to `prev`.
+
+	A first-half and a second-half application on one date are a whole day of leave; the
+	day keeps both halves (`two_halves`, first half first) so the calendar can name each
+	type. Read as the Attendance Summary reads them (attendance_summary_helpers.two_halves):
+	the same half applied twice (older data) is still one half, and a full-day application
+	wins over a half."""
+	if not prev:
+		return entry
+	if prev["half"] and entry["half"]:
+		if prev.get("period") and prev.get("period") == entry.get("period"):
+			return entry
+		halves = sorted(
+			[{"period": h.get("period"), "leave_type": h["leave_type"]} for h in (prev, entry)],
+			key=lambda h: _HALF_ORDER.get(h["period"], 2),
+		)
+		return {"name": entry["name"], "leave_type": halves[0]["leave_type"], "half": False, "period": None, "two_halves": halves}
+	if not prev["half"] and entry["half"]:
+		return prev
+	return entry
 
 
 def _get_wfh_days(employee, from_date, to_date):
@@ -704,6 +768,198 @@ def _full_day_minutes(shift_name, day, cache):
 	half_t, absent_t = _shift_thresholds(shift_name, getdate(day).weekday() == 5, cache)
 	hours = max(half_t, absent_t)
 	return int(round(hours * 60)) if hours else None
+
+
+def _half_day_minutes(shift_name, day, full_minutes, cache):
+	"""Minutes that make `day` at least a half day: the Shift Type's absent threshold (below
+	it the day is Absent), else half of the full day."""
+	if shift_name:
+		from alpinos.alpinos_development.report.attendance_summary.attendance_summary_helpers import (
+			_shift_thresholds,
+		)
+
+		half_t, absent_t = _shift_thresholds(shift_name, getdate(day).weekday() == 5, cache)
+		if half_t and absent_t:
+			return int(round(min(half_t, absent_t) * 60))
+	return int(full_minutes / 2) if full_minutes else None
+
+
+def _get_request_days(employee, from_date, to_date):
+	"""Dates an approved Attendance Request marks: {date: "full" | "half"}.
+
+	Approved = submitted, and Approved where the workflow is on; a rejected or cancelled
+	request is never read, so the day keeps its own look. Work From Home requests are WFH
+	days, not here. A request with Check-in / Check-out rows marks those rows' dates, any
+	other its From-To range; its Half Day Date is a half."""
+	state = "AND IFNULL(p.workflow_state, '') IN ('', 'Approved')" if frappe.db.has_column("Attendance Request", "workflow_state") else ""
+	reqs = frappe.db.sql(
+		f"""SELECT p.name, p.from_date, p.to_date, p.half_day, p.half_day_date
+		    FROM `tabAttendance Request` p
+		    WHERE p.employee = %s AND p.docstatus = 1 AND IFNULL(p.reason, '') != 'Work From Home' {state}
+		      AND ((p.from_date <= %s AND IFNULL(p.to_date, p.from_date) >= %s)
+		        OR EXISTS (SELECT 1 FROM `tabAttendance Request Detail` d WHERE d.parent = p.name
+		                   AND d.parenttype = 'Attendance Request' AND d.attendance_date BETWEEN %s AND %s))""",
+		(employee, to_date, from_date, from_date, to_date),
+		as_dict=True,
+	)
+	if not reqs:
+		return {}
+	detail = {}
+	for r in frappe.get_all(
+		"Attendance Request Detail",
+		filters={"parent": ["in", [r.name for r in reqs]], "parenttype": "Attendance Request"},
+		fields=["parent", "attendance_date"],
+	):
+		if r.attendance_date:
+			detail.setdefault(r.parent, set()).add(getdate(r.attendance_date))
+	lo, hi = getdate(from_date), getdate(to_date)
+	out = {}
+	for r in reqs:
+		days = detail.get(r.name)
+		if not days:
+			days, d = set(), max(getdate(r.from_date), lo)
+			while d <= min(getdate(r.to_date or r.from_date), hi):
+				days.add(d)
+				d = add_days(d, 1)
+		half_on = getdate(r.half_day_date or r.from_date) if r.half_day else None
+		for d in days:
+			if lo <= d <= hi:
+				out[d] = "half" if d == half_on and out.get(d) != "full" else "full"
+	return out
+
+
+# ---------------------------------------------------------------------------------------
+# The day's look (Hetvi 9 Dec 2026, DASHBOARD CALENDAR.xlsx): one colour and the sheet's
+# symbols for each day. The half-day two-colour split is gone; a half day reads from its
+# symbols (L, ½, 🏠) instead.
+#   tone:  green / orange / red / purple / yellow / blue / neutral / none
+#   marks: "L" (drawn right after the date), then "half", "wfh", "check", "warn", "cross", "R", "H"
+#   label: the sheet's Final Status, shown on hover
+# ---------------------------------------------------------------------------------------
+
+
+def _look(tone, marks, label):
+	return {"tone": tone, "marks": marks, "label": label}
+
+
+def _day_look(f):
+	"""The look of one day from its facts `f` (built in get_monthly_attendance)."""
+	if not f["employed"]:
+		return _look("none", [], "")
+	day, today, status = f["day"], f["today"], f["status"] or ""
+	leave = "full" if f["leave_full"] else ("half" if f["leave_half"] else None)
+	wfh = None if not f["wfh"] else ("half" if f["wfh_half"] else "full")
+	holiday_label = "Week Off" if f["weekly_off"] else "Holiday"
+
+	if day > today:
+		if leave == "full":
+			return _look("purple", ["L"], "Scheduled Leave")
+		if leave == "half":
+			return _look("purple", ["L", "half"] + (["wfh"] if wfh else []), "Scheduled Half Day Leave")
+		if wfh:
+			return _look("blue", ["half", "wfh"] if wfh == "half" else ["wfh"], "Scheduled WFH" if wfh == "full" else "Scheduled Half Day WFH")
+		if f["holiday"]:
+			return _look("neutral", ["H"], holiday_label)
+		return _look("none", [], "")
+
+	if leave == "full":
+		return _look("purple", ["L"], "Full Day Leave")
+
+	req = f["request"]
+	if req and status in ("", "Present", "Half Day", "Work From Home"):
+		if req == "half" or status == "Half Day":
+			return _look("yellow", ["half", "R"], "Half Day")
+		return _look("green", ["check", "R"], "Present")
+
+	punches, worked = f["punches"], f["worked"]
+	pending = day == today and punches != "both"   # today, still at work or not in yet
+
+	def met(need):
+		return worked is not None and need is not None and worked + 1 >= need
+
+	full, half = f["need_full"], f["need_half"]
+
+	if f["holiday"]:
+		if punches == "none" or pending:
+			return _look("neutral", ["H"], holiday_label)
+		if punches == "one":
+			return _look("orange", ["warn"], "Holiday / Week Off – Missing Punch")
+		if met(full):
+			return _look("green", ["check"], "Worked on Holiday / Week Off")
+		return _look("orange", ["warn"], "Holiday / Week Off – Hours Shortage")
+
+	if leave == "half" and wfh:
+		marks = ["L", "half", "wfh"]
+		both_ok = ("Half Day Leave + Half Day WFH" if f["leave_first"] else "Half Day WFH + Half Day Leave")
+		if pending:
+			return _look("yellow", marks, both_ok)
+		if punches == "none":
+			return _look("red", marks + ["cross"], "Half Day Leave + Half Day Absent")
+		if punches == "one":
+			return _look("orange", marks + ["warn"], "Leave + WFH Missing Punch")
+		if met(half):
+			return _look("yellow", marks, both_ok)
+		return _look("orange", marks + ["warn"], "Leave + WFH Hours Shortage")
+
+	if leave == "half":
+		marks = ["L", "half"]
+		if pending:
+			return _look("yellow", marks, "Half Day Leave")
+		if punches == "none":
+			return _look("red", marks + ["cross"], "Half Day Leave + Half Day Absent")
+		if punches == "one":
+			return _look("orange", marks + ["warn"], "Half Day Leave + Missing Check-Out")
+		if met(full):
+			return _look("yellow", marks + ["check"], "Half Day Leave + Excess Working Hours")
+		if met(half):
+			return _look("yellow", marks, "Half Day Present + Half Day Leave")
+		return _look("orange", marks + ["warn"], "Half Day Leave + Hours Shortage")
+
+	if wfh == "full":
+		if pending:
+			return _look("blue", ["wfh"], "WFH")
+		if punches == "none":
+			return _look("red", ["wfh", "cross"], "WFH – Absent")
+		if punches == "one":
+			return _look("orange", ["wfh", "warn"], "WFH – Missing Check-Out")
+		if met(full):
+			return _look("blue", ["wfh", "check"], "WFH – Present")
+		return _look("orange", ["wfh", "warn"], "WFH – Hours Shortage")
+
+	if wfh == "half":
+		marks = ["half", "wfh"]
+		if pending:
+			return _look("blue", marks, "Half Day WFH")
+		if punches == "none":
+			return _look("red", marks + ["cross"], "Absent – Half Day WFH Approved")
+		if punches == "one":
+			return _look("orange", marks + ["warn"], "Half Day WFH – Missing Punch")
+		if met(full):
+			return _look("green", marks + ["check"], "Half Day Office + Half Day WFH")
+		return _look("orange", marks + ["warn"], "Half Day WFH – Hours Shortage")
+
+	if pending:
+		return _look("none", [], "")
+	if punches == "none":
+		if status == "Absent":
+			return _look("red", ["cross"], "Absent")
+		if status == "Present":
+			return _look("green", ["check"], "Present")   # marked Present without punches
+		if status == "Half Day":
+			return _look("orange", ["warn"], "Half Day – Hours Shortage")
+		return _look("none", [], "")                    # not marked yet
+	if punches == "one":
+		return _look("orange", ["warn"], "Missing Check-Out")
+	if met(full):
+		label = "Present"
+		if f["late"]:
+			label += " + Late Entry"
+		if f["geo"]:
+			label += " + Geo Violation"
+		return _look("green", ["check"], label)
+	if met(half):
+		return _look("orange", ["warn"], "Half Day – Hours Shortage")
+	return _look("orange", ["warn"], "Absent – Hours Shortage")
 
 
 def _get_attendance_times_map(employee, from_date, to_date):

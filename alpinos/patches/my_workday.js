@@ -2,27 +2,28 @@ const root = root_element;
 const q = (s) => root.querySelector(s);
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// The calendar keeps the earlier My Attendance Calendar look: each day is coloured by its
-// working hours, a half day fades from the first half's colour into the second's, and WFH /
-// regularized days carry a symbol instead of a colour of their own.
-const TINT = {
-  full: ["#f1f8f4", "#cbe2d4"], short: ["#fcf6ec", "#e8d2ac"], absent: ["#fcf2f2", "#eac7c7"],
-  leave: ["#f5f3fb", "#dad3ee"], holiday: ["#f5f6f8", "#dfe3e8"], none: ["#fafafa", "#e7e8ea"],
+// The calendar follows DASHBOARD CALENDAR.xlsx (Hetvi 9 Dec 2026): each day gets ONE colour and
+// the sheet's symbols, worked out on the server (attendance_widget._day_look). A half day no
+// longer fades from one half's colour into the other; L, ½ and the house say what each half was.
+// tone: background / border / symbol ink. Symbol inks are the sheet's own colours.
+const TONE = {
+  green: ["#f0fdf4", "#bbf7d0", "#166534"],
+  orange: ["#fff7ed", "#fed7aa", "#c2410c"],
+  red: ["#fef2f2", "#fecaca", "#b91c1c"],
+  purple: ["#f5f3ff", "#ddd6fe", "#6d28d9"],
+  yellow: ["#fefce8", "#fde68a", "#a16207"],
+  blue: ["#eff6ff", "#bfdbfe", "#1d4ed8"],
+  neutral: ["#f8fafc", "#e2e8f0", "#475569"],
+  none: ["#fafafa", "#e7e8ea", "#a3a9b1"],
 };
-// a WFH half is a working half
-const HALF_TINT = { present: "#dceee2", wfh: "#dceee2", absent: "#f4dddd", leave: "#e5e0f3", open: "#eef0f2" };
+const HOUSE = '<svg viewBox="0 0 14 14" fill="none"><path d="M2.4 7.3L7 3.2l4.6 4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 6.5v4.7h6V6.5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+const MARK = { L: "L", half: "\u00bd", check: "\u2713", warn: "!", cross: "\u00d7", R: "R", H: "H" };
+const MARK_TITLE = { L: "Leave", half: "Half day", wfh: "Work From Home", check: "Hours met", warn: "Hours short / missing punch", cross: "Absent", R: "Attendance request approved", H: "Holiday / Week Off" };
+function mark(m) { return '<b class="mk" title="' + MARK_TITLE[m] + '">' + (m === "wfh" ? HOUSE : MARK[m]) + "</b>"; }
 function circ(fill, stroke, inner) {
   return '<svg viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="6.5" fill="' + fill + '" stroke="' + stroke + '" stroke-width="0.8"/>' + inner + "</svg>";
 }
 const ICON = {
-  full: circ("#eef2f5", "#b3bdc8", '<path d="M4 7l2 2 4-4" stroke="#2f8656" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'),
-  short: circ("#faeedd", "#e0bb86", '<text x="7" y="10.5" text-anchor="middle" font-size="8" fill="#a35a16" font-weight="700">!</text>'),
-  absent: circ("#f7e3e3", "#dcaaaa", '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5" stroke="#b0433d" stroke-width="1.4" stroke-linecap="round"/>'),
-  half: circ("#f7f0d6", "#d9c47a", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#6f5714">½</text>'),
-  leave: circ("#ece8f6", "#c2b8e2", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#55479a">L</text>'),
-  holiday: circ("#eef1f4", "#b3bdc8", '<text x="7" y="10" text-anchor="middle" font-size="9" fill="#55606d">H</text>'),
-  wfh: circ("#e3eaf6", "#a8bddf", '<path d="M3 7.5L7 4l4 3.5" stroke="#3a63a3" stroke-width="1" stroke-linecap="round"/><path d="M4.5 7.5v3h2V9h1v1.5h2v-3" stroke="#3a63a3" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>'),
-  reg: circ("#e1f0f1", "#94c7ce", '<text x="7" y="10" text-anchor="middle" font-size="8.5" fill="#246e78" font-weight="700">R</text>'),
   geo: circ("#f6e6ed", "#dbaac0", '<path d="M7 3.1a2.4 2.4 0 0 0-2.4 2.4c0 1.8 2.4 4.5 2.4 4.5s2.4-2.7 2.4-4.5A2.4 2.4 0 0 0 7 3.1z" fill="#a8436f"/><circle cx="7" cy="5.5" r="0.85" fill="#fff"/>'),
 };
 
@@ -493,30 +494,16 @@ function shortHours(it, key) {
   return it.worked_minutes + 1 < need;
 }
 
-// What a day looks like: its colour from the working hours, its icon, and the WFH /
-// regularized symbols. The rules for the day (halves, late from the day's shift, geo-fence,
-// regularized) all come from the server.
-function dayLook(it, key) {
-  const look = { tint: "none", icon: "", wfh: !!it.wfh, reg: !!it.regularized };
-  const s = it.status;
-  if (it.holiday && (!s || s === "Holiday")) return Object.assign(look, { tint: "holiday", icon: "holiday" });
-  if (it.halves && it.halves.length === 2) return Object.assign(look, { half: true, icon: "half" });
-  if (s === "On Leave") return Object.assign(look, { tint: "leave", icon: "leave" });
-  if (s === "Absent") return Object.assign(look, it.check_in ? { tint: "short", icon: "short" } : { tint: "absent", icon: "absent" });
-  if (s === "Half Day") return Object.assign(look, { tint: "short", icon: "half" });
-  if (it.check_in) {
-    if (!it.check_out) return key < todayKey ? Object.assign(look, { tint: "short", icon: "short" }) : look;   // today: still at work
-    return Object.assign(look, shortHours(it, key) ? { tint: "short", icon: "short" } : { tint: "full", icon: "full" });
+// The day's hover text: date, the sheet's Final Status, In / Out, hours worked, and the short
+// flags Work From Home, Late, Early Out, Out of Geo (Hetvi 3 Dec). Two half-day leaves on one
+// date show L in the box; the hover names each half's leave type (Hetvi 9 Dec).
+function tooltip(it, key) {
+  const lk = it.look || {};
+  const parts = [key, lk.label || it.status || "Not Marked"];
+  if (it.leave_halves && it.leave_halves.length === 2) {
+    parts.push(it.leave_halves.map((h) => (h.period || "Half Day") + ": " + h.leave_type).join(", "));
   }
-  if (s === "Present" || s === "Work From Home") return Object.assign(look, { tint: "full", icon: "full" });
-  return look;
-}
-
-// The day's hover text carries only what the earlier calendar showed (Hetvi 3 Dec): date, status,
-// In / Out, hours worked, and the short flags Work From Home, Late, Early Out, Out of Geo.
-function tooltip(it, key, look) {
-  const parts = [key, look.half ? "Half Day" : (it.status || "Not Marked"),
-    "In: " + (hhmm(it.check_in) || "—") + " Out: " + (hhmm(it.check_out) || "—")];
+  parts.push("In: " + (hhmm(it.check_in) || "\u2014") + " Out: " + (hhmm(it.check_out) || "\u2014"));
   if (it.worked_minutes != null && it.worked_minutes >= 0) parts.push(hm(it.worked_minutes) + " worked");
   const flags = [];
   if (it.wfh) flags.push("Work From Home");
@@ -524,7 +511,7 @@ function tooltip(it, key, look) {
   if (it.check_out && shortHours(it, key)) flags.push("Early Out");
   if (it.out_of_geo) flags.push("Out of Geo");
   if (flags.length) parts.push(flags.join(", "));
-  return parts.join(" — ");
+  return parts.join(" \u2014 ");
 }
 
 function renderCalendar(days) {
@@ -534,27 +521,24 @@ function renderCalendar(days) {
   for (let i = 0; i < first.getDay(); i++) html += '<div class="mw-day blank"></div>';
   for (let d = 1; d <= total; d++) {
     const key = keyOf(view.y, view.m, d), it = days[key] || {};
-    const look = dayLook(it, key);
-    let style;
-    if (look.half) {
-      const a = HALF_TINT[it.halves[0].kind] || HALF_TINT.open, b = HALF_TINT[it.halves[1].kind] || HALF_TINT.open;
-      style = "background:linear-gradient(105deg," + a + " 0%," + a + " 38%," + b + " 62%," + b + " 100%);border-color:#dce0e5";
-    } else {
-      style = "background:" + TINT[look.tint][0] + ";border-color:" + TINT[look.tint][1];
-    }
+    const lk = it.look || { tone: "none", marks: [] };
+    const tone = TONE[lk.tone] || TONE.none;
+    const style = "background:" + tone[0] + ";border-color:" + tone[1] + ";--ink:" + tone[2];
+    const marks = lk.marks || [];
+    // the Leave symbol sits right after the date; every other symbol stays top-right
+    const byDate = marks.indexOf("L") !== -1 ? mark("L") : "";
+    const rest = marks.filter((m) => m !== "L").map(mark).join("");
+    const icons = rest + (it.out_of_geo ? '<span title="Punch outside the geo-fence">' + ICON.geo + "</span>" : "") +
+      (marks.length ? "" : '<span class="nil">\u2014</span>');
     const late = it.late_coming && it.check_in;
-    const icons = (look.wfh ? '<span title="Work From Home">' + ICON.wfh + "</span>" : "") +
-      (look.reg ? '<span title="Regularized">' + ICON.reg + "</span>" : "") +
-      (it.out_of_geo ? '<span title="Punch outside the geo-fence">' + ICON.geo + "</span>" : "") +
-      (look.icon ? ICON[look.icon] : '<span style="color:#a3a9b1">—</span>');
     let body = "";
     if (it.holiday && !it.weekly_off && it.holiday_name) body += '<span class="nm">' + esc(it.holiday_name) + "</span>";
     const badges = late ? '<em class="bdg late">&#128340; Late ' + esc(hm(it.late_minutes)) + "</em>" : "";
     if (badges) body += '<span class="bdgs">' + badges + "</span>";
-    if (it.check_in || it.check_out) body += '<span class="tm">' + esc((hhmm(it.check_in) || "—") + " → " + (hhmm(it.check_out) || "—")) + "</span>";
+    if (it.check_in || it.check_out) body += '<span class="tm">' + esc((hhmm(it.check_in) || "\u2014") + " \u2192 " + (hhmm(it.check_out) || "\u2014")) + "</span>";
     const cls = "mw-day" + (key === todayKey ? " today" : "") + (late ? " late" : "");
-    html += '<div class="' + cls + '" data-key="' + key + '" style="' + style + '" title="' + esc(tooltip(it, key, look)) + '">' +
-      '<span class="hd"><span class="dn">' + d + '</span><span class="ic">' + icons + "</span></span>" + body + "</div>";
+    html += '<div class="' + cls + '" data-key="' + key + '" style="' + style + '" title="' + esc(tooltip(it, key)) + '">' +
+      '<span class="hd"><span class="dl"><span class="dn">' + d + "</span>" + byDate + '</span><span class="ic">' + icons + "</span></span>" + body + "</div>";
   }
   cal.innerHTML = html;
 }
@@ -634,8 +618,7 @@ function renderDays(days, y, m) {
 }
 
 /* ------------------------------------------------------------------------ start */
-q("#mw-lg-wfh").innerHTML = ICON.wfh + "Work From Home";
-q("#mw-lg-reg").innerHTML = ICON.reg + "Regularized";
+q("#mw-lg-wfh").innerHTML = '<i class="sw" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8">' + HOUSE + "</i>Work From Home";
 q("#mw-lg-geo").innerHTML = ICON.geo + "Outside geo-fence";
 loadStatus();
 loadWorkday();
