@@ -98,14 +98,31 @@ def _ecom_fixture():
 	"""An Approved E-com buyer and a sellable item with an active MRP (only drafts are made)."""
 	from alpinos.sales_order_api import _resolve_company, _resolve_default_warehouse
 
-	buyer = frappe.db.sql(
-		"""SELECT bm.name, bm.customer, bm.customer_type, bm.gst_no, bm.site_name FROM `tabBuyer Master` bm
-		JOIN `tabCustomer` c ON c.name = bm.customer AND c.disabled = 0
-		WHERE bm.channel = 'E-com' AND bm.buyer_status = 'Approved' AND IFNULL(bm.gst_no, '') <> ''
-			AND bm.customer NOT LIKE 'ECOMTEST%%'
-		ORDER BY bm.modified DESC LIMIT 1""",
+	from alpinos.sales_order_offline_buyer import assert_import_site_requirements
+
+	# A buyer whose Site passes the same Site check a new order runs (a Site is required on
+	# every order; it may sit on the master or on one of its Buyer Address rows).
+	candidates = frappe.db.sql(
+		"""SELECT * FROM (
+			SELECT bm.name, bm.customer, bm.customer_type, bm.gst_no, bm.modified,
+				COALESCE(NULLIF(bm.site_name, ''), (SELECT ba.site_name FROM `tabBuyer Address` ba
+					WHERE ba.parent = bm.name AND IFNULL(ba.site_name, '') <> '' ORDER BY ba.idx LIMIT 1)) AS site_name
+			FROM `tabBuyer Master` bm
+			JOIN `tabCustomer` c ON c.name = bm.customer AND c.disabled = 0
+			WHERE bm.channel = 'E-com' AND bm.buyer_status = 'Approved' AND IFNULL(bm.gst_no, '') <> ''
+				AND bm.customer NOT LIKE 'ECOMTEST%%'
+		) b WHERE IFNULL(b.site_name, '') <> '' ORDER BY b.modified DESC LIMIT 40""",
 		as_dict=True,
 	)
+	buyer = []
+	for b in candidates:
+		try:
+			assert_import_site_requirements(b.customer, b.site_name, b.customer_type)
+		except frappe.ValidationError:
+			frappe.clear_messages()
+			continue
+		buyer = [b]
+		break
 	item = frappe.db.sql(
 		"""SELECT i.name, m.mrp, IFNULL(i.custom_gst_percent, 0) AS gst FROM `tabItem` i
 		JOIN `tabItem MRP` m ON m.parent = i.name AND m.active = 1 AND m.mrp > 0
