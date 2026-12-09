@@ -443,8 +443,9 @@ var EcomSalesOrderEntry = class {
 		row._box.on('input change', () => { row.box = flt(row._box.val()); });
 
 		// Selling Price is editable (like the offline Sales Order): typing MRP or
-		// Margin recomputes it, but the user can override it directly — and the
-		// override back-fills Margin % so the two stay consistent.
+		// Flat Discount % recomputes it, but the user can override it directly — and the
+		// override back-fills Flat Discount % so the two stay consistent. (Changes(HP) #121:
+		// the column was Margin %, the same figure; the row keeps it as margin_percent.)
 		row._selling = $('<input type="number" class="form-control input-xs eso-cell-input" min="0" step="0.01">');
 		if (flt(row.selling_price)) row._selling.val(flt(row.selling_price));
 		$row.find('.cell-selling').append(row._selling);
@@ -612,18 +613,18 @@ var EcomSalesOrderEntry = class {
 			if (!flt(r.mrp)) {
 				out.push(__('Select the MRP for SKU {0}', [r.item_code]));
 			} else if (!flt(r.selling_price) && flt(r.margin_percent) !== 100) {
-				out.push(__('Enter the Margin % or Selling Price for SKU {0} at MRP {1}: the Buyer Catalog has no price for this MRP yet', [r.item_code, format_currency(r.mrp)]));
+				out.push(__('Enter the Flat Discount % or Selling Price for SKU {0} at MRP {1}: the Buyer Catalog has no price for this MRP yet', [r.item_code, format_currency(r.mrp)]));
 			}
 		});
 		return out;
 	}
 
-	// Driven by MRP / Margin / Qty edits: recompute selling price from margin and
-	// reflect it into the (editable) selling-price input.
+	// Driven by MRP / Flat Discount % / Qty edits: recompute selling price from the
+	// Flat Discount % and reflect it into the (editable) selling-price input.
 	recalc_row(row) {
 		if (row._price_blank && row._margin && row._margin.val() === '') {
 			// FRD 4.1 Scenario B: no price for this MRP yet, so the price stays blank until
-			// the user types a margin or a selling price.
+			// the user types a Flat Discount % or a selling price.
 			row.selling_price = 0;
 			if (row._selling) row._selling.val('');
 			this._paint_row(row);
@@ -638,7 +639,7 @@ var EcomSalesOrderEntry = class {
 	}
 
 	// Driven by a direct Selling Price edit: keep the typed price and back-fill
-	// Margin % from it so margin stays truthful (no recompute of selling here).
+	// Flat Discount % from it so it stays truthful (no recompute of selling here).
 	on_selling_edited(row) {
 		row._price_blank = false;
 		const mrp = flt(row.mrp);
@@ -863,7 +864,9 @@ var EcomSalesOrderEntry = class {
 			items = valid_items.map((r) => ({
 				item_code: r.item_code, qty: flt(r.qty), custom_box: flt(r.box),
 				custom_customer_mrp: flt(r.mrp), custom_selling_price: flt(r.selling_price),
-				margin_percent: flt(r.margin_percent), custom_gst_percent: flt(r.gst_percent),
+				// Changes(HP) #121: saved as the line's Flat Discount % (and its Margin %)
+				margin_percent: flt(r.margin_percent), flat_discount: flt(r.margin_percent),
+				custom_gst_percent: flt(r.gst_percent),
 			}));
 			freebies = valid_freebies.map((f) => ({ item_code: f.item_code, item_name: f.item_name, qty: flt(f.qty), box: flt(f.box) }));
 		}
@@ -934,8 +937,12 @@ var EcomSalesOrderEntry = class {
 			// the user clicks "Send for Warehouse Approval" on the order view.
 			args.submit_now = 0;
 		}
+		// Changes(HP) #127: a second click while the first save is still running sends nothing
+		if (this._saving) return;
+		this._saving = true;
 		frappe.call({
 			method, args, freeze: true, freeze_message: __('Saving...'),
+			always: () => { this._saving = false; },
 			callback: (r) => {
 				if (!r.message) return;
 				frappe.show_alert({ message: __('Saved {0} as Draft', [r.message.name]), indicator: 'green' });

@@ -69,3 +69,74 @@ def pick_list_of(so_name, n):
 	"""The Pick List behind part `n` of the order, or None."""
 	numbers = part_numbers(so_name)
 	return next((pl for pl, i in numbers.items() if i == cint(n)), None)
+
+
+def resolve(key):
+	"""Changes(HP) #128: what an Order Fulfilment Report row stands for, by its Sales Order ID.
+
+	A Partial PO order with several submitted Pick Lists is listed once per Pick List, as the
+	Accounts Format Report numbers them: SOR-2627-05995 (1st), SOR-2627-05995/2, /3 ... Each row
+	carries its own Pick List and invoice and stays linked to the order. Returns None for a key
+	that names no such row, else a dict:
+
+	    sales_order   the order itself (SOR-2627-05995 for SOR-2627-05995/2)
+	    reference     the row's Sales Order ID
+	    part          1, 2, 3 ... for an order listed in parts, else 0
+	    pick_list     the part's Pick List (None for an order not listed in parts)
+	    invoice_no    the part's invoice (the one recorded on its Pick List), else the order's own
+	    invoice_pdf   that invoice's fetched file, "" when there is none yet
+	"""
+	so_name, n = parse(key)
+	if not so_name:
+		return None
+	so = frappe.db.get_value(
+		"Sales Order", so_name, ["name", "custom_invoice_no", "custom_invoice_pdf"], as_dict=True
+	)
+	if not so:
+		return None
+	numbers = part_numbers(so_name)
+	own_no = (so.custom_invoice_no or "").strip()
+	own_pdf = (so.custom_invoice_pdf or "").strip()
+	if not numbers:
+		if n >= 2:
+			return None
+		return frappe._dict(
+			sales_order=so_name, reference=so_name, part=0, pick_list=None,
+			invoice_no=own_no, invoice_pdf=own_pdf,
+		)
+	pick_list = next((pl for pl, i in numbers.items() if i == n), None)
+	if not pick_list:
+		return None
+	invoice_no, invoice_pdf = part_invoice(so_name, pick_list, own_no, own_pdf)
+	return frappe._dict(
+		sales_order=so_name, reference=reference(so_name, n), part=n, pick_list=pick_list,
+		invoice_no=invoice_no, invoice_pdf=invoice_pdf,
+	)
+
+
+def part_invoice(so_name, pick_list, own_no=None, own_pdf=None):
+	"""(invoice no, invoice file) of one part of an order: the invoice the Invoice Mapping upload
+	recorded on the part's Pick List (Changes(HP) #125), else a Sales Order Invoice row for that
+	Pick List. The file is the order's own when it is the order's invoice, else the one the
+	invoice sync attached to the order for that number."""
+	from alpinos.sales_order_invoices import INVOICE_TABLE, attached_invoice_pdf
+
+	if own_no is None or own_pdf is None:
+		own = frappe.db.get_value("Sales Order", so_name, ["custom_invoice_no", "custom_invoice_pdf"], as_dict=True) or {}
+		own_no, own_pdf = (own.get("custom_invoice_no") or "").strip(), (own.get("custom_invoice_pdf") or "").strip()
+	invoice_no = (frappe.db.get_value("Pick List", pick_list, "custom_invoice_no") or "").strip()
+	table_pdf = ""
+	if not invoice_no and frappe.db.has_table("Sales Order Invoice"):
+		row = frappe.db.get_value(
+			"Sales Order Invoice",
+			{"parent": so_name, "parenttype": "Sales Order", "parentfield": INVOICE_TABLE, "pick_list": pick_list},
+			["invoice_no", "invoice_pdf"],
+			as_dict=True,
+		)
+		if row:
+			invoice_no, table_pdf = (row.invoice_no or "").strip(), (row.invoice_pdf or "").strip()
+	if not invoice_no:
+		return "", ""
+	if invoice_no == own_no and own_pdf:
+		return invoice_no, own_pdf
+	return invoice_no, table_pdf or attached_invoice_pdf(so_name, invoice_no) or ""

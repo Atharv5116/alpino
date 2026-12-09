@@ -254,10 +254,38 @@ def apply_ecom_fields_to_so(so, ecom_fields, channel="Offline"):
 
 
 def _apply_ecom_item_margins(so, items):
-	"""Copy per-line Margin % onto the appended Sales Order Item rows (1:1 by order)."""
+	"""Copy each line's percentage onto the appended Sales Order Item rows (1:1 by order).
+
+	Changes(HP) #121: the entry page's column is Flat Discount % (it was Margin %, the same figure:
+	Selling Price = MRP x (1 - % / 100)), so the line's Flat Discount % takes it as well. Margin %
+	keeps it too, for whatever still reads that field."""
 	for i, row in enumerate(so.items):
 		if i < len(items):
-			row.custom_margin_percent = flt(items[i].get("margin_percent") or items[i].get("custom_margin_percent"))
+			pct = flt(
+				items[i].get("flat_discount")
+				or items[i].get("margin_percent")
+				or items[i].get("custom_margin_percent")
+			)
+			row.custom_margin_percent = pct
+			row.custom_flat_discount = pct
+
+
+def ecom_line_flat_discount(row):
+	"""Changes(HP) #121: the Flat Discount % the e-com entry page shows for a saved line (Edit,
+	Duplicate). Selling Price = MRP x (1 - % / 100), as before.
+
+	A line made on the page stores its % (now as both Margin % and Flat Discount %): it is shown as
+	it is, as it always was. A line with no stored Margin % (Sales Order Import) shows its Flat
+	Discount % when that gives its Selling Price, else the % its Selling Price means (as before),
+	so loading and saving again never moves a price."""
+	sp, mrp = flt(row.get("custom_selling_price")), flt(row.get("custom_customer_mrp"))
+	margin = flt(row.get("custom_margin_percent"))
+	if margin:
+		return line_percent(margin, sp, mrp)
+	flat = flt(row.get("custom_flat_discount"))
+	if flat and (mrp <= 0 or sp <= 0 or abs(flt(mrp * (1 - flat / 100.0), 2) - sp) <= 0.5):
+		return flat
+	return line_percent(0, sp, mrp)
 
 
 def _ecom_common_populate(so, customer, order_type, company, items, freebies,
@@ -520,10 +548,8 @@ def get_ecom_so_entry_payload(sales_order):
 			"qty": flt(row.qty),
 			"box": flt(row.get("custom_box")),
 			"mrp": flt(row.get("custom_customer_mrp")),
-			# Changes(HP) #121: imported lines keep 0 here while priced below the MRP
-			"margin_percent": line_percent(
-				row.get("custom_margin_percent"), row.get("custom_selling_price"), row.get("custom_customer_mrp")
-			),
+			# Changes(HP) #121: the line's Flat Discount % (the page's column, formerly Margin %)
+			"margin_percent": ecom_line_flat_discount(row),
 			"custom_selling_price": flt(row.get("custom_selling_price")),
 			"gst_percent": flt(row.get("custom_gst_percent")),
 			"rate": flt(row.rate),
@@ -654,7 +680,7 @@ def validate_ecom_sales_order(doc, method=None):
 	for row in doc.get("items") or []:
 		margin = flt(row.get("custom_margin_percent"))
 		if margin < 0 or margin > 90:
-			frappe.throw(_("Margin must be between 0 and 90 (row {0}).").format(row.idx))
+			frappe.throw(_("Flat Discount % must be between 0 and 90 (row {0}).").format(row.idx))
 		if is_ecom and not freebie_po and flt(row.get("custom_customer_mrp")) <= 0:
 			frappe.throw(_("MRP must be greater than 0 (row {0}).").format(row.idx))
 

@@ -1640,7 +1640,7 @@ def site_address_options(customer, site_name=None):
 	Address row order, so a caller can take the FIRST one deterministically
 	instead of letting ERPNext pick one for it.
 	"""
-	billing, shipping, every = [], [], []
+	billing, shipping, every, site_shipping = [], [], [], []
 	if not customer:
 		return billing, shipping, every
 	masters = buyer_family_masters(customer)
@@ -1674,7 +1674,13 @@ def site_address_options(customer, site_name=None):
 				billing.append(addr)
 			if is_shipping and addr not in shipping:
 				shipping.append(addr)
+			# Changes(HP) #130: the Shipping row of the chosen Site itself
+			if site_name and is_shipping and _nz(brow.get("site_name")) == site_name and addr not in site_shipping:
+				site_shipping.append(addr)
 
+	# Changes(HP) #130: the chosen Site's own Shipping address comes first, ahead of a row of the
+	# same Buyer Master ticked both Billing and Shipping. Billing is unchanged.
+	shipping = site_shipping + [a for a in shipping if a not in site_shipping]
 	return billing, shipping, every
 
 

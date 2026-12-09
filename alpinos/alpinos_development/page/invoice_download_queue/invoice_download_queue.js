@@ -595,8 +595,10 @@ var InvoiceDownloadQueue = class {
 		// The Sales Order ID opens the Sales Order View screen. It is a normal link, so
 		// the user lands there under their own permissions; if they may not open it,
 		// that screen refuses them rather than this one pretending they can.
+		// Changes(HP) #128: a later part of a Partial PO order shows as SOR-.../2 and opens
+		// its own Sales Order (so_name).
 		if (key === 'sales_order') {
-			return `<a href="/app/sales-order-entry-view/${encodeURIComponent(d.sales_order)}"><strong>${esc(d.sales_order)}</strong></a>`;
+			return `<a href="/app/sales-order-entry-view/${encodeURIComponent(d.so_name || d.sales_order)}"><strong>${esc(d.sales_order)}</strong></a>`;
 		}
 		if (key === 'undispatched') return this.undispatched_cell(d);
 		if (key === 'pick_list' && v) {

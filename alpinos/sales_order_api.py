@@ -881,8 +881,9 @@ def _delete_old_sales_order_zips():
 		frappe.delete_doc("File", name, ignore_permissions=True, force=True)
 
 
-def _invoice_file_base(name, invoice_no):
-	"""File name for a downloaded invoice: the order, then its invoice no, else its pick list.
+def _invoice_file_base(name, invoice_no, pick_list=None):
+	"""File name for a downloaded invoice: the order, then its invoice no, else its pick list
+	(`pick_list`, the row's own for a part of a Partial PO order, Changes(HP) #128).
 
 	Changes(HP) #42.3: an invoice number stored WITH its extension ("6057.pdf") used to give
 	"SOR-2627-00235 - 6057.pdf.pdf", which a computer that hides extensions shows as
@@ -893,13 +894,14 @@ def _invoice_file_base(name, invoice_no):
 
 	so = str(name).strip().replace("/", "-")
 	tag = re.sub(r"\.pdf\s*$", "", str(invoice_no or "").strip(), flags=re.I).strip().replace("/", "-")
-	if not tag:
+	if not tag and not pick_list:
 		pick_list = frappe.db.get_value(
 			"Pick List",
 			{"custom_sales_order_id": name, "docstatus": ["<", 2]},
 			"name",
 			order_by="modified asc",
 		)
+	if not tag:
 		tag = str(pick_list or "").strip().replace("/", "-")
 	return "{0} - {1}".format(so, tag) if tag else so
 
@@ -909,28 +911,45 @@ def download_sales_invoices_zip(names):
 	"""Bulk export the fetched Sales Invoice PDFs (custom_invoice_pdf) for the selected
 	Sales Orders into one ZIP; orders without a fetched invoice are skipped."""
 	import json
-	import zipfile
-	from io import BytesIO
-	from frappe.utils.file_manager import get_file
 
 	if isinstance(names, str):
 		names = json.loads(names)
 	if not names:
 		frappe.throw(_("Please select at least one Sales Order."))
 
+	entries = []
+	for name in names:
+		row = frappe.db.get_value(
+			"Sales Order", name, ["custom_invoice_pdf", "custom_invoice_no"], as_dict=True
+		) or {}
+		entries.append(frappe._dict(
+			reference=name, sales_order=name,
+			invoice_no=row.get("custom_invoice_no"), file_url=row.get("custom_invoice_pdf"),
+		))
+	return zip_invoice_files(entries)
+
+
+def zip_invoice_files(entries):
+	"""One ZIP of invoice files: entries of (reference, sales_order, invoice_no, file_url). The file
+	is named by the reference, which is the order itself, or a part of it (SOR-.../2) from the
+	Order Fulfilment Report (Changes(HP) #128). Read permission is checked on the order."""
+	import zipfile
+	from io import BytesIO
+	from frappe.utils.file_manager import get_file
+
+	if not entries:
+		frappe.throw(_("Please select at least one Sales Order."))
 	buf = BytesIO()
 	added = 0
 	used = {}
 	exported = []
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-		for name in names:
+		for entry in entries:
+			name = entry.sales_order
 			# get_file / this loop respect read permission on the order.
 			if not frappe.has_permission("Sales Order", "read", doc=name):
 				continue
-			row = frappe.db.get_value(
-				"Sales Order", name, ["custom_invoice_pdf", "custom_invoice_no"], as_dict=True
-			) or {}
-			file_url = (row.get("custom_invoice_pdf") or "").strip()
+			file_url = (entry.file_url or "").strip()
 			if not file_url:
 				continue
 			try:
@@ -940,7 +959,7 @@ def download_sales_invoices_zip(names):
 			except Exception:
 				frappe.log_error(title="Bulk invoice export: cannot read {0} ({1})".format(file_url, name))
 				continue
-			base = _invoice_file_base(name, row.get("custom_invoice_no"))
+			base = _invoice_file_base(entry.reference or name, entry.invoice_no)
 			fname = base + ".pdf"
 			# two orders can share an invoice no; keep both files rather than overwrite
 			if fname in used:
@@ -956,7 +975,7 @@ def download_sales_invoices_zip(names):
 		frappe.throw(_("None of the selected Sales Orders have a fetched invoice PDF yet."))
 
 	# mark exported orders downloaded so they drop off the Pending Invoice Downloads report
-	for name in exported:
+	for name in dict.fromkeys(exported):
 		frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
 	frappe.db.commit()
 
@@ -1046,7 +1065,7 @@ def _pick_list_for(sales_order):
 	)
 
 
-def _bundle_parts(name, wanted, format_name, no_letterhead):
+def _bundle_parts(name, wanted, format_name, no_letterhead, order_part=None):
 	"""The requested documents for `name` as SEPARATE files. Returns (parts[], missing[]).
 
 	parts is a list of (label, extension, bytes) in reading order. They are kept apart
@@ -1056,6 +1075,9 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 	A part that cannot be produced is reported rather than failing the whole bundle: a
 	pick list that was never raised, or an invoice not yet fetched from Drive, should
 	not deny the operator the documents that DO exist.
+
+	`order_part` (Changes(HP) #128, alpinos.partial_po_ref.resolve) is one part of a Partial PO order:
+	its own Pick List and invoice are taken instead of the order's.
 	"""
 	from frappe.utils.file_manager import get_file
 
@@ -1074,7 +1096,7 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 					),
 				))
 			elif part == "pl":
-				pick_list = _pick_list_for(name)
+				pick_list = order_part.pick_list if order_part else _pick_list_for(name)
 				if not pick_list:
 					missing.append(BUNDLE_LABELS[part])
 					continue
@@ -1086,7 +1108,11 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 					),
 				))
 			else:
-				file_url = (frappe.db.get_value("Sales Order", name, "custom_invoice_pdf") or "").strip()
+				file_url = (
+					order_part.invoice_pdf if order_part
+					else frappe.db.get_value("Sales Order", name, "custom_invoice_pdf")
+				) or ""
+				file_url = file_url.strip()
 				if not file_url:
 					missing.append(BUNDLE_LABELS[part])
 					continue
@@ -1182,17 +1208,24 @@ def build_bundle(names, wanted, no_letterhead=0):
 	format_name = (meta.default_print_format or "").strip() or "Standard"
 	no_letterhead = cint(no_letterhead)
 
+	from alpinos.partial_po_ref import resolve
+
 	built, skipped, incomplete = [], [], []
 	for name in names:
-		if not frappe.has_permission("Sales Order", "read", doc=name):
+		# Changes(HP) #128: a row of the Order Fulfilment Report, the order itself or one part of a
+		# Partial PO order (SOR-.../2), which brings its own Pick List and invoice
+		row = resolve(name)
+		if not row or not frappe.has_permission("Sales Order", "read", doc=row.sales_order):
 			skipped.append(name)
 			continue
-		invoice_no = frappe.db.get_value("Sales Order", name, "custom_invoice_no")
-		produced, missing = _bundle_parts(name, wanted, format_name, no_letterhead)
+		invoice_no = row.invoice_no
+		produced, missing = _bundle_parts(
+			row.sales_order, wanted, format_name, no_letterhead, order_part=row if row.part else None
+		)
 		if not produced:
 			skipped.append(name)
 			continue
-		base = _invoice_file_base(name, invoice_no)
+		base = _invoice_file_base(row.reference, invoice_no, row.pick_list)
 		for label, ext, content in produced:
 			if label == BUNDLE_LABELS["invoice"]:
 				# Changes(HP) #42.3: the invoice file is "<order> - <invoice no>.<ext>".

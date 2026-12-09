@@ -303,6 +303,8 @@ after_migrate = [
 	"alpinos.data_import_shortcuts.ensure_allow_import",
 	"alpinos.sales_order_custom_fields.setup_sales_order_custom_fields",
 	"alpinos.ecom_sales_order_custom_fields.setup_ecom_sales_order_fields",
+	# Changes(HP) #127: the unique Customer's Purchase Order claim on Sales Order
+	"alpinos.so_po_guard.setup_fields",
 	"alpinos.sales_order_offline_buyer.ensure_customer_title_in_link",
 	"alpinos.post_delivery_custom_fields.setup_post_delivery_fields",
 	"alpinos.forced_close.setup_forced_close_fields",
@@ -1004,6 +1006,8 @@ doc_events = {
 			"alpinos.dispatch_date_utils.validate_dispatch_date_on_save",
 			"alpinos.workflow_engine.sales_order_validate",
 			"alpinos.qty_flow.sales_order_qty_remarks",
+			# Changes(HP) #127: one order per Customer's Purchase Order, also when two saves overlap
+			"alpinos.so_po_guard.validate",
 		],
 		"on_submit": [
 			"alpinos.workflow_engine.sales_order_on_submit",
@@ -1019,6 +1023,8 @@ doc_events = {
 			"alpinos.workflow_engine.sales_order_on_cancel",
 			# the order's Quotation is back to Finalized for a replacement (doc Section 6)
 			"alpinos.offline_sales.so_handoff.on_cancel",
+			# Changes(HP) #127: a cancelled order gives its Customer's Purchase Order up
+			"alpinos.so_po_guard.on_cancel",
 		],
 		"before_update_after_submit": "alpinos.ecom_sales_order_api.validate_po_expiry_terminal_lock",
 	},

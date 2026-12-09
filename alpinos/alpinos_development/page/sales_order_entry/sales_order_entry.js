@@ -452,6 +452,15 @@ var SalesOrderEntry = class {
 			});
 		};
 
+		// Changes(HP) #130: the Shipping address of the Site itself, i.e. the Buyer Address row of
+		// that Site Name marked Shipping; '' when the Site has none (the old choice then applies)
+		me._site_shipping_address = function(rows, site) {
+			site = (site || '').trim();
+			if (!site) return '';
+			const ship = (rows || []).find((a) => (a.site_name || '').trim() === site && cint(a.is_shipping));
+			return ship ? ship.name : '';
+		};
+
 		// if the currently-chosen address isn't in the narrowed list, drop to that site's default
 		me._reload_addresses_for_site = function() {
 			const customer = me.customer_field.get_value();
@@ -475,7 +484,13 @@ var SalesOrderEntry = class {
 					const in_bill = (name) => split.billing.some((o) => o.value === name);
 					const in_ship = (name) => split.shipping.some((o) => o.value === name);
 					me._set_address_display(me.billing_address_field, in_bill(cur_bill) ? cur_bill : '', split.billing);
-					me._set_address_display(me.shipping_address_field, in_ship(cur_ship) ? cur_ship : '', split.shipping);
+					// Changes(HP) #130: a chosen Site takes its own Shipping address, even when the
+					// current one (often a row ticked both Billing and Shipping) is still on offer.
+					// Billing is unchanged.
+					const site_ship = me._site_shipping_address(r.message || [], site);
+					me._set_address_display(
+						me.shipping_address_field, site_ship || (in_ship(cur_ship) ? cur_ship : ''), split.shipping
+					);
 					me._refresh_tax_template();
 				},
 			});
@@ -2254,11 +2269,15 @@ var SalesOrderEntry = class {
 
 		const send = (reason) => {
 			if (reason) args.change_reason = reason;
+			// Changes(HP) #127: a second click while the first save is still running sends nothing
+			if (me._saving) return;
+			me._saving = true;
 			frappe.call({
 				method: is_edit ? 'alpinos.sales_order_api.update_sales_order' : 'alpinos.sales_order_api.create_sales_order',
 				args: args,
 				freeze: true,
 				freeze_message: is_edit ? 'Updating Sales Order...' : 'Creating Sales Order...',
+				always: function() { me._saving = false; },
 				error: function(r) {
 					// the server found a commercial change without a reason: ask and send again
 					const msg = JSON.stringify((r && r._server_messages) || '');
