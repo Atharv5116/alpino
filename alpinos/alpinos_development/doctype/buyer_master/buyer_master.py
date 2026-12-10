@@ -6,7 +6,7 @@ from alpinos.tally_pl_name import set_tally_fields
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.naming import getseries
-from frappe.utils import cint, getdate, nowdate
+from frappe.utils import cint, cstr, getdate, nowdate
 
 # Buyer IDs read OBM-<financial year>-<number>, e.g. OBM-2627-01027 (Changes(HP) #40), like
 # the Sales Order's SOR-2627-. The number is ONE running counter across financial years,
@@ -14,6 +14,14 @@ from frappe.utils import cint, getdate, nowdate
 BUYER_ID_PREFIX = "OBM"
 BUYER_SERIES_KEY = "OBM-"
 BUYER_ID_DIGITS = 5
+
+
+def _gst_key(value):
+	return (value or "").strip().upper()
+
+
+def _name_key(value):
+	return re.sub(r"\s+", " ", value or "").strip().lower()
 
 
 def financial_year_code(date=None):
@@ -232,6 +240,30 @@ class BuyerMaster(Document):
 				parts.append(variant)
 		self.custom_search_alias = " | ".join(parts)
 
+	# Changes(HP) #141: the details each GST Type carries. A Registered Business keeps the PAN taken
+	# from its GSTIN (Create New Buyer fills it); an Overseas buyer has none of them.
+	GST_TYPE_DETAILS = {
+		"Registered Business": ("gst_no", "gst_certificate", "pan_no"),
+		"Unregistered Business": ("pan_no", "pan_attachment"),
+	}
+
+	def _drop_other_gst_type_details(self, before):
+		"""Changes(HP) #141: when a buyer is first saved, or its GST Type changes, the details of any
+		other GST Type are removed, and so are the earlier type's details left as they were (a PAN
+		entered for an Unregistered Business does not stay on it once it is a Registered Business),
+		so their checks no longer apply. A buyer whose GST Type did not change keeps what it has."""
+		old_type = (before.get("gst_type") if before else None) or ""
+		if before is not None and old_type == (self.gst_type or ""):
+			return
+		keep = self.GST_TYPE_DETAILS.get(self.gst_type, ())
+		for field in ("gst_no", "gst_certificate", "pan_no", "pan_attachment"):
+			value = self.get(field)
+			if not value:
+				continue
+			left_over = bool(old_type) and cstr(value).strip().upper() == cstr(before.get(field)).strip().upper()
+			if field not in keep or left_over:
+				self.set(field, None)
+
 	def _validate_gstin_and_pincodes(self):
 		"""GSTIN + PIN format checks, only on new/changed values so legacy bad data doesn't block saves."""
 		import re
@@ -249,6 +281,7 @@ class BuyerMaster(Document):
 			if new_gst and (before is None or before.get("gst_type") != self.gst_type):
 				self.gst_no = None
 			new_gst = ""
+		self._drop_other_gst_type_details(before)
 		if new_gst and new_gst != old_gst:
 			if not gstin_re.match(new_gst):
 				frappe.throw(_("Invalid GSTIN format: {0}").format(new_gst), title=_("GST"))
@@ -279,6 +312,10 @@ class BuyerMaster(Document):
 				)
 		else:
 			self.payment_term_days = None
+
+		# Changes(HP) #131: the same GST No AND Customer Name is refused, with no family
+		# exception (checked on create, or when either value changes)
+		self._validate_same_gst_and_name(before)
 
 		# GST No must be unique across Buyer Masters (a shared GSTIN spawns the
 		# duplicate customer that breaks SO selection). Parent/child sites in one
@@ -316,6 +353,40 @@ class BuyerMaster(Document):
 					frappe.bold(self.customer)
 				),
 				title=_("Duplicate Buyer Master"),
+			)
+
+	def _validate_same_gst_and_name(self, before=None):
+		"""Changes(HP) #131: an existing buyer with the same GST Number AND the same Customer Name.
+
+		Unlike the GSTIN rule below there is no family exception: a parent's site is not created
+		as a second Buyer Master with the parent's GSTIN and name. Case and repeated spaces in
+		the name are ignored. An old pair saved before this rule is left as it is until someone
+		changes its GST No or Customer Name."""
+		gst, name = _gst_key(self.get("gst_no")), _name_key(self.get("customer_business_name"))
+		if not gst or not name:
+			return
+		if before is not None and _gst_key(before.get("gst_no")) == gst and _name_key(before.get("customer_business_name")) == name:
+			return
+		rows = frappe.db.sql(
+			"""
+			SELECT bm.name
+			FROM `tabBuyer Master` bm
+			WHERE UPPER(TRIM(IFNULL(bm.gst_no, ''))) = %(g)s
+				AND LOWER(TRIM(REGEXP_REPLACE(IFNULL(bm.customer_business_name, ''), '[[:space:]]+', ' '))) = %(n)s
+				AND bm.name != %(ex)s
+			ORDER BY bm.creation ASC
+			LIMIT 1
+			""",
+			{"g": gst, "n": name, "ex": "" if self.is_new() else self.name},
+		)
+		if rows:
+			from frappe.utils import get_link_to_form
+
+			frappe.throw(
+				_("Buyer already exists with the same GST Number and Customer Name. Existing Buyer Master: {0}.").format(
+					get_link_to_form("Buyer Master", rows[0][0])
+				),
+				title=_("Duplicate Buyer"),
 			)
 
 	def before_insert(self):

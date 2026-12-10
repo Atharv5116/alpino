@@ -213,6 +213,8 @@ var InvoiceDownloadQueue = class {
 		} else {
 			this.wrapper.find('.fld-only-invoice').remove();
 		}
+		// Changes(HP) #64
+		mk('.fld-buyer-id', { fieldtype: 'Data', fieldname: 'buyer_id', label: __('Buyer ID') });
 		mk('.fld-po-date', { fieldtype: 'Date', fieldname: 'po_date', label: __('PO Date') });
 		mk('.fld-invoice-id', { fieldtype: 'Data', fieldname: 'invoice_id', label: __('Invoice Number') });
 		mk('.fld-lr-number', { fieldtype: 'Data', fieldname: 'lr_number', label: __('LR No.') });

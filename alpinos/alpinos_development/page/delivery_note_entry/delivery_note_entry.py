@@ -343,6 +343,10 @@ def get_delivery_note_list(
 			["custom_dn_so_customer_name", "like", f"%{search}%"],
 			["customer_name", "like", f"%{search}%"],
 		]
+		# Changes(HP) #64: the Buyer ID finds its Delivery Notes too
+		_buyer_sos = LT.buyer_search_orders(search)
+		if _buyer_sos:
+			or_filters.append(["custom_sales_order_id", "in", _buyer_sos])
 
 	rows = frappe.get_all(
 		"Delivery Note",
@@ -379,6 +383,9 @@ def get_delivery_note_list(
 	if has_more:
 		rows = rows[:page_length]
 	_total = LT.total("Delivery Note", filters, or_filters)
+	_buyers = LT.buyer_ids([r.get("custom_sales_order_id") for r in rows])
+	for r in rows:
+		r["buyer_id"] = _buyers.get(r.get("custom_sales_order_id")) or ""
 
 	# Invoice No lives on the Sales Order (set after the DN is made); the DN's own
 	# copy is usually empty, so show the SO's live value.

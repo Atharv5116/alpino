@@ -1881,6 +1881,15 @@ def _apply_rl_no_invoice(so, value):
 		so.custom_rl_no_invoice = cint(value)
 
 
+def _saved_po_number(doc):
+	"""Changes(HP) #120: the order's PO Number for the Edit / Duplicate screens.
+
+	The entry pages keep it in custom_po_number and also in po_no (Customer's Purchase Order);
+	orders from Sales Order Import carry only po_no, so their PO Number loaded blank on Edit.
+	"""
+	return (doc.get("custom_po_number") or doc.get("po_no") or "").strip()
+
+
 @frappe.whitelist()
 def get_so_entry_payload(sales_order):
 	"""Prefill payload for the entry page from an existing Sales Order (Edit / Duplicate)."""
@@ -1982,7 +1991,7 @@ def get_so_entry_payload(sales_order):
 				"partial_order_allowed": cint(doc.get("custom_partial_order_allowed")),
 				"gst_exclusive_buyer": cint(doc.get("custom_gst_exclusive_buyer")),
 			},
-			"po_number": doc.get("custom_po_number") or "",
+			"po_number": _saved_po_number(doc),  # Changes(HP) #120
 			"po_date": str(doc.get("custom_po_date") or ""),
 			"delivery_by_date": str(doc.get("custom_delivery_by_date") or ""),
 			"billing_gstin": doc.get("custom_billing_gstin") or "",
@@ -2272,6 +2281,8 @@ def get_sales_order_entry_list(
 			["name", "like", like],
 			["customer", "like", like],
 			["customer_name", "like", like],
+			# Changes(HP) #64: the Buyer ID (Buyer Master) finds its orders too
+			["custom_offline_buyer_master", "like", like],
 		]
 
 	# #27 dedicated PO No. search (offline po_no OR e-com custom_po_number), applied as a
@@ -2313,13 +2324,14 @@ def get_sales_order_entry_list(
 		"custom_po_date",
 		"custom_delivery_by_date",
 		"owner",
+		"custom_offline_buyer_master",
 	]
 
 	# whitelist the sort column to keep it injection-safe; default newest first
 	_SORTABLE = {
 		"name", "customer_name", "transaction_date", "delivery_date",
 		"custom_dispatch_date", "custom_po_expiry_date", "custom_delivery_by_date",
-		"custom_po_date", "custom_po_number", "po_no", "custom_site_name",
+		"custom_po_date", "custom_po_number", "po_no", "custom_site_name", "custom_offline_buyer_master",
 		"grand_total", "status", "custom_workflow_status", "order_type",
 		"owner", "modified", "creation",
 	}

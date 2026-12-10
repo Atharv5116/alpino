@@ -318,7 +318,11 @@ def get_pick_list_entry_list(
 			["name", "like", f"%{search}%"],
 			["custom_customer_name", "like", f"%{search}%"]
 		]
-	
+		# Changes(HP) #64: the Buyer ID finds its Pick Lists too
+		_buyer_sos = LT.buyer_search_orders(search)
+		if _buyer_sos:
+			or_filters.append(["custom_sales_order_id", "in", _buyer_sos])
+
 	data = frappe.get_all(
 		"Pick List",
 		filters=filters,
@@ -340,11 +344,14 @@ def get_pick_list_entry_list(
 		limit_start=start,
 		limit_page_length=page_length + 1
 	)
-	
+
 	has_more = len(data) > page_length
 	if has_more:
 		data = data[:page_length]
 	_total = LT.total("Pick List", filters, or_filters)
+	_buyers = LT.buyer_ids([r.get("custom_sales_order_id") for r in data])
+	for r in data:
+		r["buyer_id"] = _buyers.get(r.get("custom_sales_order_id")) or ""
 
 	# Invoice No lives on the Sales Order (set after the PL is made); the PL's own
 	# copy is usually stale, so show the SO's live value.

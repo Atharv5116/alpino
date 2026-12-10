@@ -911,3 +911,22 @@
   padding-top: 8px;
   padding-bottom: 8px;
 }
+
+/* Changes(HP) #138: in Data Import, Frappe's "Saved" message (a 280px-wide pill fixed to the bottom
+   right) sat on the import wizard's Next button on small laptop screens. While the import dialog
+   or a Data Import form is open the message is only as wide as its text and shows at the top
+   centre, clear of the wizard's Back / Next / Import buttons. */
+body:has(.data-import-dialog.show) .es-toast-container,
+body[data-route^="Form/Data Import"] .es-toast-container {
+  top: 12px;
+  bottom: auto;
+  inset-inline: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+}
+body:has(.data-import-dialog.show) .es-toast,
+body[data-route^="Form/Data Import"] .es-toast {
+  min-width: 0;
+  max-width: min(360px, calc(100vw - 24px));
+}

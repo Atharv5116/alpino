@@ -286,6 +286,18 @@ def _pl_header(so_name, pick_list=None):
 	}
 
 
+def _with_buyer_id(terms_of_delivery, buyer):
+	"""Terms of Delivery ending with the order's Buyer ID (Changes(HP) #122).
+
+	"PL PO No: 1 / Total Box: 24 / Total Weight: 229.20 / Transporter: Delhivery / Buyer ID: OBM-2026-00655".
+	A row without a Pick List has no dispatch part, so it reads "Buyer ID: ..." alone.
+	"""
+	terms_of_delivery = terms_of_delivery or ""
+	if terms_of_delivery:
+		return f"{terms_of_delivery} / Buyer ID: {buyer or ''}"
+	return f"Buyer ID: {buyer}" if buyer else ""
+
+
 def _combined_addr(city, state, pincode, mobile, pin_label):
 	"""Labeled single-cell address per the Final Format."""
 	parts = []
@@ -794,6 +806,8 @@ def _get_data(filters):
 				if _part_name in _part_no:
 					header["sales_order_id"] = _part_reference(so.name, _part_no[_part_name])
 			header.update(_pl_header(so.name, _part_name))
+			# Changes(HP) #122: the Buyer ID has no column of its own; it ends Terms of Delivery
+			header["terms_of_delivery"] = _with_buyer_id(header.get("terms_of_delivery"), so.get("custom_offline_buyer_master"))
 			for i in range(3):
 				header[f"bill_addr_{i+1}"] = bill_lines[i]
 				header[f"ship_addr_{i+1}"] = ship_lines[i]

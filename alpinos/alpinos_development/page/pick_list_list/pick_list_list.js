@@ -220,7 +220,7 @@ var PickListListPage = class {
 			df: {
 				fieldtype: 'Data',
 				fieldname: 'search',
-				label: __('Search (ID, Customer)'),
+				label: __('Search (ID, Customer, Buyer ID)'),
 			},
 			parent: w.find('.fld-search'),
 			render_input: true,
@@ -440,7 +440,7 @@ var PickListListPage = class {
 		const tb = this.wrapper.find('.pl-list-table tbody').empty();
 		if (!rows.length) {
 			tb.append(
-				`<tr><td colspan="14" class="text-muted text-center">${__('No Pick Lists found')}</td></tr>`
+				`<tr><td colspan="15" class="text-muted text-center">${__('No Pick Lists found')}</td></tr>`
 			);
 			return;
 		}
@@ -472,6 +472,7 @@ var PickListListPage = class {
 				<td><strong>${esc(d.name)}</strong></td>
 				<td>${d.custom_sales_order_id ? '<button type="button" class="btn btn-xs btn-default pl-so-link" data-so="' + esc(d.custom_sales_order_id) + '" title="' + __('Open Sales Order') + '">' + esc(d.custom_sales_order_id) + '</button>' : '—'}</td>
 				<td>${dash(d.custom_customer_name)}</td>
+				<td>${dash(d.buyer_id)}</td>
 				<td>${dash(d.custom_po_no)}</td>
 				<td>${only_date(d.custom_order_date)}</td>
 				<td>${only_date(d.custom_dispatch_date)}</td>

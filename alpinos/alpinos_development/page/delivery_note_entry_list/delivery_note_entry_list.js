@@ -135,7 +135,7 @@ var DeliveryNoteListPage = class {
 			df: {
 				fieldtype: 'Data',
 				fieldname: 'search',
-				label: __('Search (ID, Customer)'),
+				label: __('Search (ID, Customer, Buyer ID)'),
 			},
 			parent: w.find('.fld-search'),
 			render_input: true,
@@ -351,7 +351,7 @@ var DeliveryNoteListPage = class {
 		const tb = this.wrapper.find('.dnl-table tbody').empty();
 		this.wrapper.find('.dnl-select-all').prop('checked', false);
 		if (!rows.length) {
-			tb.append(`<tr><td colspan="13" class="text-muted text-center">${__('No Delivery Notes found')}</td></tr>`);
+			tb.append(`<tr><td colspan="15" class="text-muted text-center">${__('No Delivery Notes found')}</td></tr>`);
 			this.update_selection();
 			return;
 		}
@@ -376,6 +376,7 @@ var DeliveryNoteListPage = class {
 				<td><span class="indicator-pill ${status_color}">${esc(wf)}</span></td>
 				<td>${dash(d.custom_sales_order_id)}</td>
 				<td>${dash(customer)}</td>
+				<td>${dash(d.buyer_id)}</td>
 				<td>${only_date(d.posting_date)}</td>
 				<td>${only_date(d.custom_dispatch_date)}</td>
 				<td>${dash(d.company)}</td>
