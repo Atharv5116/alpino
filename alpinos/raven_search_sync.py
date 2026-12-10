@@ -16,7 +16,7 @@ queues it whenever the gap exists.
 """
 
 import frappe
-from frappe.utils import add_days, get_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
 RAVEN_MESSAGE = "Raven Message"
 RAVEN_SEARCH = "raven.api.search.RavenSearch"
@@ -110,31 +110,68 @@ def index_message(name):
 		frappe.log_error(title="Raven search index", message=f"{name}\n{frappe.get_traceback()}")
 
 
-def newest_indexed():
-	"""The creation time of the newest message in Raven's index (None without one)."""
-	search = _search()
-	if not search:
-		return None
-	rows = search.sql("SELECT MAX(creation) FROM search_fts", read_only=True)
-	return rows[0][0] if rows and rows[0][0] else None
+def _indexed(search):
+	"""{message name: its creation as stored in the index}."""
+	rows = search.sql(
+		"SELECT name, creation FROM search_fts WHERE doctype = ?", (RAVEN_MESSAGE,), read_only=True
+	)
+	return {row[0]: str(row[1] or "") for row in rows}
+
+
+def _messages(search, indexable_only=False):
+	"""(name, creation) of the messages in the index's scope, oldest first. `indexable_only`
+	leaves out the ones Frappe's index refuses: a message without `content` (the 31,181 messages
+	imported before Raven, Feb 2021 to Jan 2026, have text but no content)."""
+	filters = dict((search.doc_configs.get(RAVEN_MESSAGE) or {}).get("filters") or {})
+	if indexable_only:
+		filters["content"] = ("is", "set")
+	return frappe.get_all(
+		RAVEN_MESSAGE, filters=filters, fields=["name", "creation"], order_by="creation asc", as_list=True
+	)
 
 
 def catch_up(since=None):
-	"""Index every Raven Message saved since `since` (default: a day before the newest message
-	already in the index) and drop the ones deleted since. Safe to run again: a message already
-	in the index is replaced, not added twice. Run as
+	"""Bring Raven's index level with the messages: index every message saved since `since` and
+	take out the ones that no longer exist.
+
+	Without `since` it starts at the oldest message the index is missing. A start taken from the
+	newest message in the index is wrong once the live hook has run: on UAT (10 Dec) the hook
+	indexed the bot messages of the first minutes after the deploy before this job ran, and a
+	start of "newest minus a day" skipped 15 Oct to 9 Dec. Safe to run again: a message already in
+	the index is replaced, not added twice. Run as
 	`bench --site <site> execute alpinos.raven_search_sync.catch_up`."""
 	search = _search()
 	if not search:
 		print("Raven search: no index, nothing to catch up")
 		return 0
-	since = get_datetime(since) if since else None
-	if not since:
-		newest = newest_indexed()
-		since = add_days(get_datetime(newest), -1) if newest else get_datetime("2000-01-01")
-	count = frappe.db.count(RAVEN_MESSAGE, {"modified": (">=", since)})
-	search.index_documents_changed_during_build(since)
-	print(f"Raven search: {count} messages saved since {since} indexed")
+	# Rows newer than this are left alone when looking for deleted messages: a message saved
+	# while this runs can be in the index but not yet visible to this job's reads.
+	settled = str(add_to_date(now_datetime(), minutes=-30))
+	indexed = _indexed(search)
+	messages = _messages(search)
+
+	if since:
+		since = get_datetime(since)
+	else:
+		since = next(
+			(creation for name, creation in _messages(search, indexable_only=True) if name not in indexed),
+			None,
+		)
+
+	count = 0
+	if since:
+		count = frappe.db.count(RAVEN_MESSAGE, {"modified": (">=", since)})
+		search.index_documents_changed_during_build(since)
+
+	existing = {name for name, _creation in messages}
+	gone = [name for name, creation in indexed.items() if name not in existing and creation < settled]
+	for name in gone:
+		search.remove_doc(RAVEN_MESSAGE, name)
+
+	print(
+		f"Raven search: {count} messages saved since {since or '(nothing missing)'} indexed,"
+		f" {len(gone)} deleted ones taken out"
+	)
 	return count
 
 

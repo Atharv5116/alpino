@@ -160,6 +160,41 @@ def _run(made):
 
 	check("catch_up indexes the messages saved since a time (the 15 Oct gap on UAT)", _catch_up)
 
+	def _catch_up_after_hook():
+		older = "zt" + frappe.generate_hash(length=8).lower()
+		newer = "zu" + frappe.generate_hash(length=8).lower()
+		frappe.enqueue = _capture
+		try:
+			missed = _message(older, made)
+			live = _message(newer, made)
+		finally:
+			frappe.enqueue = real_enqueue
+		RS._search().remove_doc(MSG, missed.name)
+		RS.index_message(live.name)  # the live hook got to the newer message first
+		_assert(not _in_index(missed.name) and _in_index(live.name), "setup")
+		RS.catch_up()
+		_assert(missed.name in _found(older), "catch_up with no start skipped a message older than the newest indexed one")
+
+	check("catch_up with no start begins at the oldest missing message, even after the live hook indexed newer ones (UAT 10 Dec)", _catch_up_after_hook)
+
+	def _catch_up_gone():
+		search = RS._search()
+		fields = search.INDEXABLE_DOCTYPES[MSG]["fields"]
+		source = frappe.db.get_value(MSG, made[-1], fields, as_dict=1)
+		old_fake, new_fake = "zzgone" + frappe.generate_hash(length=6).lower(), "zznew" + frappe.generate_hash(length=6).lower()
+		for fake, creation in ((old_fake, "2026-01-01 00:00:00"), (new_fake, str(now_datetime()))):
+			doc = frappe._dict(source, doctype=MSG, name=fake)
+			document = search.prepare_document(doc)
+			document["creation"] = creation
+			search._index_documents([document])
+			made.append(fake)
+		_assert(_in_index(old_fake) and _in_index(new_fake), "setup")
+		RS.catch_up()
+		_assert(not _in_index(old_fake), "a message that no longer exists stays in the index")
+		_assert(_in_index(new_fake), "a row saved in the last minutes was taken out (it may not be visible to the job yet)")
+
+	check("catch_up takes out messages that no longer exist, but not rows from the last half hour", _catch_up_gone)
+
 	def _steps_aside():
 		import frappe.search.sqlite_search as SS
 
@@ -169,7 +204,7 @@ def _run(made):
 		frappe.enqueue = _capture
 		try:
 			_assert(not RS.frappe_skips_raven(), "still thinks Frappe skips Raven")
-			doc = frappe.get_doc(MSG, made[-1])
+			doc = frappe.get_doc(MSG, next(n for n in reversed(made) if frappe.db.exists(MSG, n)))
 			doc.text = "<p>once more</p>"
 			doc.save(ignore_permissions=True)
 		finally:
