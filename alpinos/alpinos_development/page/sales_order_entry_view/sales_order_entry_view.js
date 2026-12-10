@@ -923,6 +923,19 @@ var SalesOrderEntryView = class {
 		w.find('.v-dispatch-date').text(this._fmt_date(p, 'custom_dispatch_date'));
 		w.find('.v-delivery-date').text(this._fmt_date(p, 'delivery_date'));
 		w.find('.v-created-by').text(this._plain_text(p.owner_full_name || p.owner || '—'));
+		// Changes(HP) #144: the Quotation ID, a link that opens the Quotation page in a new tab.
+		// Offline orders only: an e-com order never comes from a Quotation.
+		const quotation = p.custom_quotation
+			|| ((payload.items || []).find((it) => it.prevdoc_docname) || {}).prevdoc_docname || '';
+		const $quotation = w.find('.v-quotation');
+		if (quotation) {
+			$quotation.html(
+				`<a href="/desk/quotation-entry/${encodeURIComponent(quotation)}" target="_blank" rel="noopener noreferrer">${this._esc(quotation)}</a>`
+			);
+		} else {
+			$quotation.text('—');
+		}
+		w.find('.v-quotation-row').toggle((this._channel || '') !== 'E-com');
 		w.find('.v-created-on').text(
 			this._has(p, 'creation') && p.creation ? frappe.datetime.str_to_user(p.creation) : '—'
 		);

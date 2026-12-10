@@ -62,6 +62,10 @@ app_include_js = [
 	# Frappe 16 control changes that break page and dialog fields (typed dates wiped, saved
 	# link values blanked); restores Frappe 15 behaviour for those controls. See the file.
 	_asset("js/alpinos_page_controls.js"),
+	# Changes(HP) #143: /desk (the apps page) opens Home for everyone but administrators.
+	_asset("js/desk_home.js"),
+	# Changes(HP) #142: a Raven shortcut above the avatar in the far-left bar.
+	_asset("js/raven_dock.js"),
 	# Offline Sales: the Activity / Audit Trail panel and the Create New Buyer modal.
 	_asset("js/offline_sales.js"),
 	# Offline Sales: the Quotation's action dialogs, shared by its form and the Quotation page.
@@ -430,6 +434,8 @@ after_migrate = [
 	# Last: permissions seeded by an earlier migrate go back to what Role Permissions Manager
 	# had; only rows seen for the first time keep what the matrices above wrote.
 	"alpinos.company_scope.perm_seed.finish",
+	# Raven search: queue a catch-up of the messages Frappe's index update skipped (see the file).
+	"alpinos.raven_search_sync.after_migrate",
 ]
 
 # Uninstallation
@@ -581,6 +587,12 @@ override_doctype_class = {
 naming_series_variables = {"FYS": "alpinos.purchase.naming.parse_fys"}
 
 doc_events = {
+	# Raven search: Frappe's index update stops before Raven's index, so Raven Messages are
+	# indexed here while that is so (alpinos/raven_search_sync.py).
+	"Raven Message": {
+		"on_update": "alpinos.raven_search_sync.on_update",
+		"on_trash": "alpinos.raven_search_sync.on_trash",
+	},
 	# BRD 6 "Purchase Invoice & Payment". The status here is derived from what Accounts
 	# recorded in Tally, which is a different fact from ERPNext's ledger status -- so it
 	# lives in its own field and recompute_payment_state is its only writer.
@@ -1197,6 +1209,9 @@ extend_bootinfo = [
 	# Company-wise access: the switcher's companies and the active one (not cached with boot).
 	"alpinos.company_scope.api.extend_bootinfo",
 ]
+
+# Changes(HP) #143: a non-administrator lands on the Home page after logging in.
+on_login = ["alpinos.desk_home.on_login"]
 
 # Company-wise access: the `company` default follows the active company after a login.
 on_session_creation = [

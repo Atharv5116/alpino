@@ -105,6 +105,11 @@
 		word-break: break-word;
 	}
 }
+/* Changes(HP) #144: the Quotation ID reads as a link */
+.sales-order-entry-view .v-quotation a {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
 </style>
 
 <div class="sales-order-entry-view so-view-shell">
@@ -134,6 +139,8 @@
 				<tr data-row="transaction_date"><td class="text-muted">Date</td><td class="v-date">—</td></tr>
 				<tr data-row="delivery_date"><td class="text-muted">Delivery Date</td><td class="v-delivery-date">—</td></tr>
 				<tr data-row="owner"><td class="text-muted">Created By</td><td class="v-created-by">—</td></tr>
+				<!-- Changes(HP) #144: the Quotation the order was created from, opening in a new tab -->
+				<tr class="v-quotation-row"><td class="text-muted">Quotation ID</td><td class="v-quotation">—</td></tr>
 				<tr class="v-ecom-flags-row" style="display: none;"><td class="text-muted">Order Flags</td><td class="v-ecom-flags">—</td></tr>
 			</tbody>
 		</table>

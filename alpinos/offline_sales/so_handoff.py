@@ -32,6 +32,8 @@ MSG_SO_CANNOT_CREATE = "Permission Denied: Sales Officers are not authorized to 
 MSG_SO_READ_ONLY = "Permission Denied: Sales Officers can view Sales Orders but cannot edit or submit them."
 MSG_QUOTATION_ONLY = "Offline Sales Orders are created from a Finalized Quotation. Open the Quotation and click Create Sales Order. An order can be created on its own only with Only Invoice or RL No Invoice ticked, or where the Standalone Sales Orders settings allow it."
 MSG_NOT_FINALIZED = "A Sales Order can be created only from a Finalized Quotation. Quotation {0} is {1}."
+# Changes(HP) #145: what the Create Sales Order button says once the Quotation has its order
+MSG_ALREADY_CREATED = "A Sales Order {0} has already been created from Finalized Quotation {1}."
 MSG_BLOCKED = "A Sales Order cannot be created yet: SO Eligibility of Quotation {0} is Blocked because a required Advance payment is still pending."
 MSG_REASON = "Enter the Reason for Change. Every change to a Sales Order created from a Quotation is recorded with its reason."
 INACTIVE = ("Cancelled", "Rejected")
@@ -72,6 +74,16 @@ def active_sales_order(quotation, exclude=None):
 	return rows[0][0] if rows else None
 
 
+def sales_order_link(sales_order):
+	"""The Sales Order ID as a link to its Sales Order view, opening in a new browser tab."""
+	from frappe.utils import escape_html
+
+	name = escape_html(sales_order)
+	return (
+		f'<a href="/desk/sales-order-entry-view/{name}" target="_blank" rel="noopener noreferrer">{name}</a>'
+	)
+
+
 def creation_problem(quotation, user=None):
 	"""Why a Sales Order cannot be created from this Quotation now ("" when it can)."""
 	if not is_manager(user):
@@ -81,6 +93,13 @@ def creation_problem(quotation, user=None):
 		return _("Quotation {0} not found.").format(quotation)
 	if _has("custom_quotation_status"):
 		status = frappe.db.get_value("Quotation", quotation, "custom_quotation_status")
+		if status == "Sales Order Created":
+			# Changes(HP) #145: name the order, as a link that opens it in a new tab
+			so = active_sales_order(quotation) or (
+				_has("custom_linked_sales_order") and frappe.db.get_value("Quotation", quotation, "custom_linked_sales_order")
+			)
+			if so:
+				return _(MSG_ALREADY_CREATED).format(sales_order_link(so), quotation)
 		if status != "Finalized":
 			return _(MSG_NOT_FINALIZED).format(quotation, status or _("not Finalized"))
 	elif q.docstatus != 1:

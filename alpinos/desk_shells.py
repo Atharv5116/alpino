@@ -19,7 +19,9 @@ _PREFIXES = (
 	(GOODS_INWARD, ("purchase_",)),
 	(HR, ("attendance_batch_", "screening", "my-policies", "policy-")),
 	(SALES, ("sales-order", "ecom-sales-order", "pick_list_", "delivery_note_", "dispatch", "post-delivery",
-	         "invoice-", "offline-buyer")),
+	         "invoice-", "offline-buyer",
+	         # Changes(HP) #144: the Quotation page, opened from an order's Quotation ID
+	         "quotation-entry")),
 	(STOCK, ("stock-entry-import", "stock-reconciliation-import")),
 	(PRODUCTION, ("production_", "sub_order_", "material_", "filling_", "final_qc_", "bom_master_", "item_master_",
 	              "machine_", "process_", "inventory_adjustment_", "store_planning_")),

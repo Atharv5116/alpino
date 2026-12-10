@@ -1684,3 +1684,18 @@ body[data-route^="Form/Data Import"] .es-toast {
   white-space: normal;
   height: auto;
 }
+
+/* Changes(HP) #142: the Raven shortcut, right above the avatar in the far-left bar (the dock). */
+.dock .alp-dock-raven {
+	display: flex;
+	flex: 0 0 auto;
+	justify-content: center;
+	width: 100%;
+	margin-bottom: 6px;
+}
+.dock .alp-dock-raven-button img {
+	display: block;
+	width: 22px;
+	height: 22px;
+	object-fit: contain;
+}
