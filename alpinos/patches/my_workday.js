@@ -497,7 +497,7 @@ function shortHours(it, key) {
 // Clicking a day opens the Selected Date bar under the calendar (Hetvi 9 Dec: click, not
 // hover, as the first My Workday design had): the sheet's Final Status, each half's leave
 // type when two half leaves of different types fall on the date, shift, In / Out (late by),
-// hours worked against the day's need, and the day's flags. Clicking the same day closes it.
+// hours worked (only the hours, Hetvi 11 Dec), and the day's flags. Clicking the same day closes it.
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function dayDetails(it, key) {
   const parts = [];
@@ -513,7 +513,7 @@ function dayDetails(it, key) {
     parts.push("Out: " + (it.check_out ? ampm(it.check_out) : (key === todayKey ? "pending" : "missing")));
   }
   if (it.worked_minutes != null && it.worked_minutes >= 0) {
-    parts.push(hm(it.worked_minutes) + " worked" + (it.required_minutes ? " of " + hm(it.required_minutes) : ""));
+    parts.push(hm(it.worked_minutes) + " worked");
   }
   const flags = [];
   if (it.wfh) flags.push("Work From Home" + (it.wfh_half ? " (half day)" : ""));
