@@ -422,6 +422,7 @@ doc_events = {
 			"alpinos.expiry_validation.validate_expiry_on_pick_list",
 			"alpinos.qty_flow.pick_list_qty_remarks",
 			"alpinos.partial_dispatch.validate_pick_list_partial",
+			"alpinos.partial_po_ref.keep_part_invoice_no",
 			# Changes(HP) #108: no Pick List for an Only Invoice order
 			"alpinos.only_invoice.pick_list_validate",
 		],
@@ -462,6 +463,7 @@ doc_events = {
 			"alpinos.expiry_validation.validate_expiry_on_delivery_note",
 			"alpinos.qty_flow.delivery_note_qty_remarks",
 			"alpinos.partial_dispatch.validate_delivery_note_partial",
+			"alpinos.partial_po_ref.keep_part_invoice_no",
 		],
 		"after_insert": "alpinos.workflow_engine.delivery_note_after_insert",
 		"on_submit": [

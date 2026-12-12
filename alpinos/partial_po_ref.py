@@ -69,3 +69,44 @@ def pick_list_of(so_name, n):
 	"""The Pick List behind part `n` of the order, or None."""
 	numbers = part_numbers(so_name)
 	return next((pl for pl, i in numbers.items() if i == cint(n)), None)
+
+
+def _earlier_part_exists(sales_order, name=None, creation=None):
+	"""A submitted Pick List of the order made before this one exists: this is part 2 or later."""
+	filters = {"custom_sales_order_id": sales_order, "docstatus": 1}
+	if name:
+		filters["name"] = ("!=", name)
+	if creation:
+		filters["creation"] = ("<", creation)
+	return bool(frappe.db.exists("Pick List", filters))
+
+
+def keep_part_invoice_no(doc, method=None):
+	"""A later part's Pick List / Delivery Note does not carry the order's invoice number.
+
+	Both copy the Sales Order's Invoice ID when they are made and on every draft save
+	(fetch_from). The order's number is Part 1's invoice, so a part made after Part 1 was
+	invoiced showed Part 1's invoice as its own: SOR-2627-07969/2 and its Delivery Note
+	carried 13584 (12 Dec 2026). A later part's number comes only from its own upload
+	(invoice_sync writes it to that Pick List), and its Delivery Note shows that one."""
+	if doc.get("is_return"):
+		return
+	so = doc.get("custom_sales_order_id")
+	current = (doc.get("custom_invoice_no") or "").strip()
+	if not so or not current:
+		return
+	order_no = (frappe.db.get_value("Sales Order", so, "custom_invoice_no") or "").strip()
+	if current != order_no:
+		return
+	if doc.doctype == "Pick List":
+		new = doc.is_new()
+		if _earlier_part_exists(so, None if new else doc.name, None if new else doc.creation):
+			doc.custom_invoice_no = ""
+		return
+	pick_list = next((r.get("against_pick_list") for r in (doc.get("items") or []) if r.get("against_pick_list")), None)
+	if not pick_list:
+		return
+	part = frappe.db.get_value("Pick List", pick_list, ["creation", "custom_invoice_no"], as_dict=True)
+	if part and _earlier_part_exists(so, pick_list, part.creation):
+		own = (part.custom_invoice_no or "").strip()
+		doc.custom_invoice_no = own if own != order_no else ""
