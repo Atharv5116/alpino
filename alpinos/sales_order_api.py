@@ -2691,16 +2691,13 @@ def get_pick_list_mapping_data(sales_order, remaining_only=0):
 	if cint(remaining_only):
 		from alpinos import partial_dispatch as pd
 
-		# distribute the committed qty per SKU across mapped rows so duplicate SKUs
-		# subtract correctly instead of each row over-subtracting.
-		to_subtract = {k: flt(v) for k, v in pd.committed_pl_qty_by_sku(sales_order).items()}
+		# take what earlier Pick Lists committed off the row of the order line it was
+		# picked against, so a SKU on two lines (a plain line and a combo component, or
+		# two MRP lines) is reduced on the right one; see partial_dispatch.take_committed.
+		left = pd.take_committed(pick_list["locations"], pd.committed_pl_qty_by_line(sales_order))
 		remaining_locs = []
-		for loc in pick_list["locations"]:
-			ic = loc.get("item_code")
-			full = flt(loc.get("qty"))
-			sub = min(full, flt(to_subtract.get(ic, 0)))
-			to_subtract[ic] = flt(to_subtract.get(ic, 0)) - sub
-			rem = flt(full - sub, 2)
+		for loc, rem in zip(pick_list["locations"], left):
+			rem = flt(rem, 2)
 			if rem <= 1e-6:
 				continue  # already fully committed on earlier rounds
 			loc["qty"] = rem

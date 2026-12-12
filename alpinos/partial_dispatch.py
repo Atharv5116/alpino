@@ -82,6 +82,70 @@ def remaining_qty_by_sku(sales_order, exclude_pl=None) -> dict:
 	return {sku: max(flt(oq) - flt(committed.get(sku, 0)), 0.0) for sku, oq in ordered.items()}
 
 
+def committed_pl_qty_by_line(sales_order, exclude_pl=None) -> dict:
+	"""Committed Pick List qty per (order line, SKU, combo SKU) across non-cancelled Pick Lists."""
+	params = {"so": sales_order}
+	excl = ""
+	if exclude_pl:
+		excl = "AND pl.name != %(excl)s"
+		params["excl"] = exclude_pl
+	rows = frappe.db.sql(
+		f"""
+		SELECT IFNULL(pli.sales_order_item, '') AS line, pli.item_code,
+			IFNULL(pli.custom_bundle_parent, '') AS bundle, SUM(pli.qty) q
+		FROM `tabPick List Item` pli
+		INNER JOIN `tabPick List` pl ON pl.name = pli.parent
+		WHERE pl.custom_sales_order_id = %(so)s AND pl.docstatus < 2 {excl}
+		GROUP BY line, pli.item_code, bundle
+		""",
+		params, as_dict=True,
+	)
+	out = {}
+	for r in rows:
+		if r.item_code:
+			key = (r.line or "", r.item_code, r.bundle or "")
+			out[key] = flt(out.get(key, 0.0)) + flt(r.q)
+	return out
+
+
+def take_committed(locations, committed) -> list:
+	"""Qty still to pick on each mapped Pick List row, after taking off what earlier Pick
+	Lists committed ({(order line, SKU, combo SKU): qty}, see committed_pl_qty_by_line).
+
+	A committed qty comes off the row of the order line it was picked against first. Taking
+	it off the first row of the same SKU instead went wrong when one SKU sits on two lines:
+	on SOR-2627-07969 the 336 SO-CH-1000 packs picked for the SO-CH-1000x2 combo came off
+	the plain SO-CH-1000 line, so the next round offered 708 plain + 340 combo packs instead
+	of 1044 + 4. What no row of its own line can take (Pick Lists made before the line was
+	recorded) is then spread over rows of the same SKU and combo, then of the same SKU."""
+	left = [flt(loc.get("qty")) for loc in locations]
+	keys = (
+		lambda loc: (loc.get("sales_order_item") or "", loc.get("item_code"), loc.get("custom_bundle_parent") or ""),
+		lambda loc: (loc.get("item_code"), loc.get("custom_bundle_parent") or ""),
+		lambda loc: loc.get("item_code"),
+	)
+	pool = {k: flt(q) for k, q in (committed or {}).items()}
+	for level, key_of in enumerate(keys):
+		for i, loc in enumerate(locations):
+			key = key_of(loc)
+			have = flt(pool.get(key, 0.0))
+			if have <= _EPS or left[i] <= _EPS:
+				continue
+			take = min(left[i], have)
+			left[i] -= take
+			pool[key] = have - take
+		if level == len(keys) - 1:
+			break
+		# hand what this level could not place to the next, looser key
+		looser = {}
+		for key, q in pool.items():
+			if q > _EPS:
+				k = (key[1], key[2]) if level == 0 else key[0]
+				looser[k] = flt(looser.get(k, 0.0)) + q
+		pool = looser
+	return left
+
+
 def has_remaining_qty(sales_order) -> bool:
 	return any(v > _EPS for v in remaining_qty_by_sku(sales_order).values())
 
