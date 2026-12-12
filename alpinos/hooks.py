@@ -860,6 +860,7 @@ doc_events = {
 			"alpinos.expiry_validation.validate_expiry_on_pick_list",
 			"alpinos.qty_flow.pick_list_qty_remarks",
 			"alpinos.partial_dispatch.validate_pick_list_partial",
+			"alpinos.partial_po_ref.keep_part_invoice_no",
 			"alpinos.mrp_batch_hooks.pick_list_validate",
 			# Changes(HP) #108: no Pick List for an Only Invoice order
 			"alpinos.only_invoice.pick_list_validate",
@@ -904,6 +905,7 @@ doc_events = {
 			"alpinos.expiry_validation.validate_expiry_on_delivery_note",
 			"alpinos.qty_flow.delivery_note_qty_remarks",
 			"alpinos.partial_dispatch.validate_delivery_note_partial",
+			"alpinos.partial_po_ref.keep_part_invoice_no",
 			# Phase 4+ (appended): VAL-DSP-02, only FG-Cleared batches may ship. No-op until
 			# alpinos.production.dispatch_rules exists.
 			"alpinos.production.phase4_hooks.delivery_note_validate",
