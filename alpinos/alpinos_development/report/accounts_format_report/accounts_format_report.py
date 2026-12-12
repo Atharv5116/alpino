@@ -412,11 +412,9 @@ def _part_invoice_no(part, order_invoice="", first=False):
 	made after the order was invoiced fetches the order's number when it is made (fetch_from),
 	which is not that part's invoice (SOR-2627-07969/2, 12 Dec 2026).
 	"""
-	own = _own_part_invoice_no(part)
-	order_invoice = (order_invoice or "").strip()
-	if first:
-		return own or order_invoice
-	return "" if own and own == order_invoice else own
+	from alpinos.partial_po_ref import part_invoice_no
+
+	return part_invoice_no(_own_part_invoice_no(part), order_invoice, first)
 
 
 def _own_part_invoice_no(part):

@@ -110,3 +110,158 @@ def keep_part_invoice_no(doc, method=None):
 	if part and _earlier_part_exists(so, pick_list, part.creation):
 		own = (part.custom_invoice_no or "").strip()
 		doc.custom_invoice_no = own if own != order_no else ""
+
+
+# ── each dispatch part of an order: its day, its invoice, its PDF ─────────────────────────
+#
+# One place for the rules every list, report and download follows (12 Dec 2026, after
+# SOR-2627-07969 went missing or showed the wrong invoice on 12 screens):
+#
+#   * a part is one submitted Pick List, numbered in the order they were made;
+#   * its day is its own Pick List's dispatch date. The order's date moves on to the next
+#     part's plan once part 1 ships short (partial_dispatch.apply_partial_future_dispatch);
+#   * the order's own invoice number and PDF are Part 1's. A later part's invoice is the one
+#     recorded on its own Pick List (or on a Delivery Note made from it), never the order's;
+#     its PDF is the file the invoice sync attached to the order under that number;
+#   * an order with no submitted Pick List is one part: the order's own day, invoice and PDF.
+
+
+def part_invoice_no(own, order_invoice, first):
+	"""The invoice of one part from what is recorded on it (`own`) and on the order."""
+	own, order_invoice = (own or "").strip(), (order_invoice or "").strip()
+	if first:
+		return own or order_invoice
+	# a Pick List / Delivery Note made after Part 1 was invoiced copied the order's number
+	return "" if own and own == order_invoice else own
+
+
+def _invoice_files(sales_orders, ext):
+	"""{(sales order, invoice no): file url}: the newest file the invoice sync attached for
+	each invoice, saved as <inv>.pdf, or <inv><last 6 of content hash>.pdf when the plain
+	name was taken (the rule of sales_order_invoices.attached_invoice_pdf)."""
+	out = {}
+	for r in frappe.db.sql(
+		"""
+		SELECT attached_to_name AS so, file_name, file_url, content_hash
+		FROM `tabFile`
+		WHERE attached_to_doctype = 'Sales Order' AND attached_to_name IN %(names)s
+			AND file_name LIKE %(ext)s
+		ORDER BY creation ASC
+		""",
+		{"names": tuple(sales_orders), "ext": "%" + ext}, as_dict=True,
+	):
+		name = r.file_name or ""
+		stem = name[: -len(ext)] if name.endswith(ext) else name
+		out[(r.so, stem)] = r.file_url
+		h6 = (r.content_hash or "")[-6:]
+		if h6 and stem.endswith(h6):
+			out[(r.so, stem[: -len(h6)])] = r.file_url
+	return out
+
+
+def parts_of_orders(sales_orders):
+	"""{sales order: [part, ...]} for many orders in a few queries. Each part is a dict:
+	pick_list, part_no, reference, first, dispatch_date, invoice_no, invoice_pdf, fetched."""
+	names = sorted({s for s in (sales_orders or []) if s})
+	if not names:
+		return {}
+	orders = {
+		r.name: r for r in frappe.get_all(
+			"Sales Order", filters={"name": ["in", names]},
+			fields=["name", "custom_dispatch_date", "custom_invoice_no", "custom_invoice_pdf",
+				"custom_partial_order_allowed", "custom_offline_buyer_master"],
+		)
+	}
+	buyers = {o.custom_offline_buyer_master for o in orders.values() if o.get("custom_offline_buyer_master")}
+	buyer_partial = set(
+		frappe.get_all("Buyer Master", filters={"name": ["in", list(buyers)], "partial_order_allowed": 1}, pluck="name")
+	) if buyers else set()
+	pls = frappe.get_all(
+		"Pick List", filters={"custom_sales_order_id": ["in", names], "docstatus": 1},
+		fields=["name", "custom_sales_order_id", "custom_dispatch_date", "custom_invoice_no", "creation"],
+		order_by="creation asc, name asc",
+	)
+	blank = [p.name for p in pls if not (p.custom_invoice_no or "").strip()]
+	from_dn = {}
+	if blank:
+		for r in frappe.db.sql(
+			"""
+			SELECT dni.against_pick_list AS pl, dn.custom_invoice_no AS inv
+			FROM `tabDelivery Note` dn
+			INNER JOIN `tabDelivery Note Item` dni ON dni.parent = dn.name
+			WHERE dni.against_pick_list IN %(pls)s AND dn.docstatus < 2
+				AND IFNULL(dn.custom_invoice_no, '') <> ''
+			ORDER BY dn.modified DESC
+			""",
+			{"pls": tuple(blank)}, as_dict=True,
+		):
+			from_dn.setdefault(r.pl, (r.inv or "").strip())
+	by_order = {}
+	for p in pls:
+		by_order.setdefault(p.custom_sales_order_id, []).append(p)
+
+	ext = frappe.db.get_single_value("Invoice Sync Settings", "pdf_extension") or ".pdf"
+	files = _invoice_files(names, ext)
+	out = {}
+	for so in names:
+		o = orders.get(so)
+		if not o:
+			continue
+		order_no = (o.custom_invoice_no or "").strip()
+		order_pdf = (o.custom_invoice_pdf or "").strip()
+		mine = by_order.get(so) or []
+		numbered = len(mine) > 1 and (
+			cint(o.get("custom_partial_order_allowed")) or o.get("custom_offline_buyer_master") in buyer_partial
+		)
+		parts = []
+		for n, p in enumerate(mine or [None], 1):
+			first = n == 1
+			own = "" if p is None else ((p.custom_invoice_no or "").strip() or from_dn.get(p.name, ""))
+			inv = part_invoice_no(own, order_no, first)
+			if not inv:
+				pdf = ""
+			elif inv == order_no and order_pdf:
+				pdf = order_pdf
+			else:
+				pdf = files.get((so, inv), "")
+			parts.append(frappe._dict(
+				sales_order=so,
+				pick_list=p.name if p else None,
+				part_no=n,
+				reference=reference(so, n) if numbered else so,
+				first=first,
+				dispatch_date=(p.custom_dispatch_date if p and p.custom_dispatch_date else o.custom_dispatch_date),
+				invoice_no=inv,
+				invoice_pdf=pdf,
+				fetched=bool(pdf),
+			))
+		out[so] = parts
+	return out
+
+
+def order_parts(sales_order):
+	"""The parts of one order (see parts_of_orders)."""
+	return parts_of_orders([sales_order]).get(sales_order, [])
+
+
+def part_of_pick_list(pick_list):
+	"""The part a Pick List is, or None (not submitted / no order)."""
+	so = frappe.db.get_value("Pick List", pick_list, "custom_sales_order_id") if pick_list else None
+	if not so:
+		return None
+	return next((p for p in order_parts(so) if p.pick_list == pick_list), None)
+
+
+def part_of_delivery_note(dn):
+	"""The part a Delivery Note belongs to: its Pick List's, else the order's first part."""
+	doc = frappe.get_doc("Delivery Note", dn) if isinstance(dn, str) else dn
+	so = doc.get("custom_sales_order_id")
+	if not so:
+		return None
+	pick_list = next((r.get("against_pick_list") for r in (doc.get("items") or []) if r.get("against_pick_list")), None)
+	parts = order_parts(so)
+	if pick_list:
+		hit = next((p for p in parts if p.pick_list == pick_list), None)
+		if hit:
+			return hit
+	return parts[0] if parts else None
