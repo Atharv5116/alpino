@@ -5,6 +5,8 @@
 // Three cards (Pending Invoice, Total Invoice, Only Invoice) that also filter the table, a
 // Dispatch Date range (today by default) and a Channel filter, and per-row and bulk Delink /
 // Resync. A cancelled Pick List is shown in red in the Download column until a new one exists.
+// An order dispatched in parts is one row per part (SOR-.../2, its own day, invoice and PDF):
+// Resync sends the part's reference (re-fetches that part's PDF), Delink the order's name.
 frappe.provide("alpinos.ofr_accounts");
 
 (function () {
@@ -39,7 +41,7 @@ frappe.provide("alpinos.ofr_accounts");
 			this.page = page;
 			this.$c = $container;
 			this.card = "";
-			this.picked = new Set();
+			this.picked = new Map(); // row reference (SOR-... or SOR-.../2) -> its Sales Order
 			this.render_shell();
 			this.load();
 		}
@@ -85,19 +87,24 @@ frappe.provide("alpinos.ofr_accounts");
 				const on = $(e.target).prop("checked");
 				this.$c.find(".ofr-acc-pick").each((i, el) => {
 					$(el).prop("checked", on);
-					on ? this.picked.add($(el).data("so")) : this.picked.delete($(el).data("so"));
+					const ref = String($(el).data("ref"));
+					on ? this.picked.set(ref, String($(el).data("so"))) : this.picked.delete(ref);
 				});
 				this.show_picked();
 			});
 			this.$c.on("change", ".ofr-acc-pick", (e) => {
-				const so = $(e.target).data("so");
-				$(e.target).prop("checked") ? this.picked.add(so) : this.picked.delete(so);
+				const ref = String($(e.target).data("ref"));
+				const on = $(e.target).prop("checked");
+				on ? this.picked.set(ref, String($(e.target).data("so"))) : this.picked.delete(ref);
+				// an order not numbered in parts has the same reference on each of its rows
+				this.$c.find(".ofr-acc-pick").filter((i, el) => String($(el).data("ref")) === ref).prop("checked", on);
 				this.show_picked();
 			});
-			this.$c.on("click", ".ofr-acc-delink", (e) => this.delink([$(e.currentTarget).data("so")]));
-			this.$c.on("click", ".ofr-acc-resync", (e) => this.resync([$(e.currentTarget).data("so")]));
-			this.$c.find(".ofr-acc-delink-sel").on("click", () => this.delink(Array.from(this.picked)));
-			this.$c.find(".ofr-acc-resync-sel").on("click", () => this.resync(Array.from(this.picked)));
+			this.$c.on("click", ".ofr-acc-delink", (e) => this.delink([String($(e.currentTarget).data("so"))]));
+			this.$c.on("click", ".ofr-acc-resync", (e) => this.resync([String($(e.currentTarget).data("ref"))]));
+			// Delink clears a whole order; Resync re-fetches each selected part's own PDF
+			this.$c.find(".ofr-acc-delink-sel").on("click", () => this.delink(Array.from(this.picked.values())));
+			this.$c.find(".ofr-acc-resync-sel").on("click", () => this.resync(Array.from(this.picked.keys())));
 		}
 
 		reload() {
@@ -147,9 +154,10 @@ frappe.provide("alpinos.ofr_accounts");
 						title="${r.pl_cancelled ? __("Pick List cancelled") : __("Pick List")}">${esc(r.pick_list)}</a>`
 					: "";
 				const inv = r.invoice_pdf ? `<a href="${esc(r.invoice_pdf)}" target="_blank">${__("Invoice PDF")}</a>` : "";
+				const ref = r.reference || r.sales_order;
 				$tb.append(`<tr>
-					<td><input type="checkbox" class="ofr-acc-pick" data-so="${esc(r.sales_order)}" ${this.picked.has(r.sales_order) ? "checked" : ""}></td>
-					<td><a href="/app/sales-order-entry-view/${encodeURIComponent(r.sales_order)}">${esc(r.sales_order)}</a></td>
+					<td><input type="checkbox" class="ofr-acc-pick" data-so="${esc(r.sales_order)}" data-ref="${esc(ref)}" ${this.picked.has(ref) ? "checked" : ""}></td>
+					<td><a href="/app/sales-order-entry-view/${encodeURIComponent(r.sales_order)}">${esc(ref)}</a></td>
 					<td>${esc(r.customer_name)}</td><td>${esc(r.channel || "Offline")}</td>
 					<td>${esc(frappe.datetime.str_to_user(r.dispatch_date))}</td>
 					<td>${[pl, inv].filter(Boolean).join(" &middot; ") || "—"}</td>
@@ -157,7 +165,7 @@ frappe.provide("alpinos.ofr_accounts");
 					<td>${r.only_invoice ? __("Yes") : __("No")}</td>
 					<td><span class="indicator-pill ${r.linked ? "green" : "orange"}">${r.linked ? __("Linked") : __("Pending")}</span></td>
 					<td>
-						<button class="btn btn-xs btn-default ofr-acc-resync" data-so="${esc(r.sales_order)}" ${r.invoice_no ? "" : "disabled"}>${__("Resync")}</button>
+						<button class="btn btn-xs btn-default ofr-acc-resync" data-ref="${esc(ref)}" ${r.invoice_no ? "" : "disabled"}>${__("Resync")}</button>
 						<button class="btn btn-xs btn-default ofr-acc-delink" data-so="${esc(r.sales_order)}" ${r.invoice_no || r.invoice_pdf ? "" : "disabled"}>${__("Delink")}</button>
 					</td>
 				</tr>`);
@@ -170,9 +178,9 @@ frappe.provide("alpinos.ofr_accounts");
 		}
 
 		delink(names) {
-			names = names.filter(Boolean);
+			names = Array.from(new Set(names.filter(Boolean)));
 			if (!names.length) return frappe.msgprint(__("Select at least one order."));
-			frappe.confirm(__("Delink the invoice of {0} order(s)? The invoice number and PDF are cleared from the order.", [names.length]), () => {
+			frappe.confirm(__("Delink the invoice of {0} order(s)? The invoice number and PDF are cleared from the order and from each of its parts.", [names.length]), () => {
 				frappe.xcall("alpinos.ofr_accounts.delink_invoices", { sales_orders: names }).then((r) => {
 					let msg = __("{0} delinked.", [r.done.length]);
 					if (r.failed.length) msg += "<br>" + r.failed.map((f) => `${esc(f.name)}: ${esc(f.error)}`).join("<br>");
@@ -183,7 +191,7 @@ frappe.provide("alpinos.ofr_accounts");
 		}
 
 		resync(names) {
-			names = names.filter(Boolean);
+			names = Array.from(new Set(names.filter(Boolean)));
 			if (!names.length) return frappe.msgprint(__("Select at least one order."));
 			frappe.xcall("alpinos.invoice_sync.resync_invoices_bulk", { sales_orders: names }, "POST", { freeze: true, freeze_message: __("Resyncing...") })
 				.then((m) => {

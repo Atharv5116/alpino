@@ -146,6 +146,10 @@ def assert_orders_in_channel(names):
 	allowed = resolve_access()["channels"]
 	if allowed is None or not names:
 		return
+	# A part's row ("<order>/<n>", an order dispatched in parts) is checked as its order.
+	from alpinos.sales_order_api import split_download_key
+
+	names = list(dict.fromkeys(split_download_key(n)[0] for n in names if n))
 	outside = [
 		r.name
 		for r in frappe.get_all(
@@ -172,54 +176,152 @@ def assert_orders_in_channel(names):
 # `select` is the SQL expression; `sortable` False marks a column computed in Python
 # after the page is fetched, which cannot participate in an ORDER BY.
 REPORT_GROUP = "Report"
+
+
+# An order dispatched in parts (two or more submitted Pick Lists) is listed once per part that
+# has an invoice: SOR-2627-07969 and SOR-2627-07969/2 (numbered as the Accounts Format Report
+# numbers them, alpinos.partial_po_ref), each on its own Pick List's dispatch date, with its own
+# invoice, PDF and Pick List (12 Dec 2026). The order's own invoice and PDF are Part 1's only;
+# a later part's invoice is the one recorded on its own Pick List (or a Delivery Note made from
+# it), its PDF the file the invoice sync attached to the order under that number. The `part`
+# join below gives those rows; for every other order it matches nothing and each expression
+# falls back to what the report always showed.
+def _per_part(order_expr, part_expr):
+	"""The order's value on an ordinary row, the part's own on a part row."""
+	return f"(CASE WHEN part.pick_list IS NULL THEN {order_expr} ELSE {part_expr} END)"
+
+
+def _first_row_only(expr):
+	"""Figures of the whole order (amount, ordered qty, difference) once, on its first part's row."""
+	return f"(CASE WHEN IFNULL(part.part_no, 1) >= 2 THEN NULL ELSE {expr} END)"
+
+
+# Numbered SOR-.../2 when Partial PO is allowed (the order's flag, else its Buyer Master's).
+_NUMBERED = "(IFNULL(so.custom_partial_order_allowed, 0) = 1 OR IFNULL(pbm.partial_order_allowed, 0) = 1)"
+# The row's Sales Order ID as shown.
+_SO_REF = (
+	f"(CASE WHEN IFNULL(part.part_no, 1) >= 2 AND {_NUMBERED}"
+	" THEN CONCAT(so.name, '/', part.part_no) ELSE so.name END)"
+)
+# What the row's downloads name: the order, or "<order>/<n>" for one part of an order in parts
+# (alpinos.sales_order_api.split_download_key).
+_ROW_KEY = "(CASE WHEN part.pick_list IS NULL THEN so.name ELSE CONCAT(so.name, '/', part.part_no) END)"
+_ORDER_NO = "TRIM(IFNULL(so.custom_invoice_no, ''))"
+# alpinos.partial_po_ref.part_invoice_no: Part 1 falls back to the order's number; a later part
+# never shows it (its Pick List copied it when it was made).
+_PART_INVOICE = (
+	f"(CASE WHEN part.part_no = 1 THEN COALESCE(NULLIF(part.own_no, ''), {_ORDER_NO})"
+	f" WHEN part.own_no = {_ORDER_NO} THEN '' ELSE part.own_no END)"
+)
+_ROW_INVOICE = _per_part("so.custom_invoice_no", _PART_INVOICE)
+_ROW_DISPATCH = _per_part("pl.dispatch_date", "COALESCE(part.dispatch_date, so.custom_dispatch_date)")
+
+
+def _part_note(alias):
+	"""The Delivery Note `alias` belongs to the row's part: it was made from the part's Pick List,
+	or, for Part 1, from no submitted Pick List of the order at all
+	(alpinos.partial_po_ref.part_of_delivery_note)."""
+	return (
+		f"(EXISTS (SELECT 1 FROM `tabDelivery Note Item` {alias}i"
+		f" WHERE {alias}i.parent = {alias}.name AND {alias}i.against_pick_list = part.pick_list)"
+		f" OR (part.part_no = 1 AND NOT EXISTS (SELECT 1 FROM `tabDelivery Note Item` {alias}i"
+		f" JOIN `tabPick List` {alias}p ON {alias}p.name = {alias}i.against_pick_list"
+		f" WHERE {alias}i.parent = {alias}.name AND {alias}p.docstatus = 1"
+		f" AND {alias}p.custom_sales_order_id = so.name)))"
+	)
+
+
+_PART_LR = (
+	"(SELECT GROUP_CONCAT(DISTINCT NULLIF(pdl.custom_lr_gr_no, '') SEPARATOR ', ')"
+	" FROM `tabDelivery Note` pdl WHERE pdl.custom_sales_order_id = so.name"
+	f" AND pdl.docstatus < 2 AND IFNULL(pdl.is_return, 0) = 0 AND {_part_note('pdl')})"
+)
+_ROW_LR = _per_part("dn.lr_no", _PART_LR)
+# What the part's submitted Delivery Notes invoiced, at the order's own rates (as dnv below).
+_PART_ORDERED_VALUE = (
+	"(SELECT SUM(IFNULL(pvsoi.amount, 0) * pvdi.stock_qty / NULLIF(pvsoi.stock_qty, 0))"
+	" FROM `tabDelivery Note Item` pvdi"
+	" JOIN `tabDelivery Note` pdv ON pdv.name = pvdi.parent AND pdv.custom_sales_order_id = so.name"
+	" AND pdv.docstatus = 1 AND IFNULL(pdv.is_return, 0) = 0"
+	" JOIN `tabSales Order Item` pvsoi ON pvsoi.name = pvdi.so_detail"
+	f" WHERE {_part_note('pdv')})"
+)
+# A part's PDF: the order's own for the order's own number, else the file the sync attached as
+# <inv><ext> or <inv><last 6 of its content hash><ext> (alpinos.partial_po_ref._invoice_files).
+_PART_PDF_READY = (
+	f"(CASE WHEN {_PART_INVOICE} = '' THEN 'No'"
+	f" WHEN {_PART_INVOICE} = {_ORDER_NO} AND IFNULL(so.custom_invoice_pdf, '') <> '' THEN 'Yes'"
+	" WHEN EXISTS (SELECT 1 FROM `tabFile` pf WHERE pf.attached_to_doctype = 'Sales Order'"
+	" AND pf.attached_to_name = so.name"
+	f" AND (pf.file_name = CONCAT({_PART_INVOICE}, %(invoice_ext)s)"
+	f" OR pf.file_name = CONCAT({_PART_INVOICE}, RIGHT(pf.content_hash, 6), %(invoice_ext)s)))"
+	" THEN 'Yes' ELSE 'No' END)"
+)
+# A part's invoice downloaded: by anyone, per invoice (Alpino Invoice Download); the order's own
+# number also by the order's flag, which only the order's own invoice sets.
+_PART_DOWNLOADED = (
+	f"(CASE WHEN {_PART_INVOICE} = '' THEN 'No'"
+	f" WHEN {_PART_INVOICE} = {_ORDER_NO} AND IFNULL(so.custom_invoice_downloaded, 0) = 1 THEN 'Yes'"
+	" WHEN EXISTS (SELECT 1 FROM `tabAlpino Invoice Download` paid WHERE paid.sales_order = so.name"
+	f" AND paid.invoice_no = {_PART_INVOICE}) THEN 'Yes' ELSE 'No' END)"
+)
+
 COLUMNS = {
 	"channel":        {"label": "Channel",        "select": "so.custom_channel",       "type": "Data"},
 	"order_date":     {"label": "Order Date",     "select": "so.transaction_date",     "type": "Date"},
-	# The sheet sources Dispatch Date from the Pick List, not the order's own field.
-	"dispatch_date":  {"label": "Dispatch Date",  "select": "pl.dispatch_date",        "type": "Date"},
+	# The sheet sources Dispatch Date from the Pick List, not the order's own field; a part
+	# row from its own Pick List.
+	"dispatch_date":  {"label": "Dispatch Date",  "select": _ROW_DISPATCH,             "type": "Date"},
 	"customer_type":  {"label": "Customer Type",  "select": "so.order_type",           "type": "Data"},
-	"sales_order":    {"label": "Sales Order ID", "select": "so.name",                 "type": "Link"},
+	"sales_order":    {"label": "Sales Order ID", "select": _SO_REF,                   "type": "Link"},
 	"customer_po_no": {"label": "Customer PO No.",
 	                   "select": "COALESCE(NULLIF(so.po_no, ''), NULLIF(so.custom_po_number, ''), '')",
 	                   "type": "Data"},
 	"customer_name":  {"label": "Customer",       "select": "so.customer_name",        "type": "Data"},
 	# Changes(HP) #64: the Buyer Master the order belongs to.
 	"buyer_id":       {"label": "Buyer ID",       "select": "so.custom_offline_buyer_master", "type": "Data"},
-	"pl_po_no":       {"label": "PL PO No.",      "select": "pl.pl_po_no",             "type": "Data"},
+	"pl_po_no":       {"label": "PL PO No.",      "select": _per_part("pl.pl_po_no", "part.pl_po_no"), "type": "Data"},
 	# The state the ORDER itself works on: its billing address, which is what decides
 	# IGST vs CGST/SGST (alpinos.sales_order_api._apply_tax_mode_from_billing). The
 	# shipping address is the fallback, since most orders carry no shipping address at
 	# all and the column was blank for them.
 	"state":          {"label": "State",          "select": "__STATE__",               "type": "Data"},
 	# Shown as AHF/<financial year>/<number> (Changes(HP) #42). The year is the order's
-	# Dispatch Date's (the invoice is raised on dispatch), else its Order Date; a number
-	# already stored with the prefix is shown as it is. Sorted by the number itself.
+	# Dispatch Date's (the invoice is raised on dispatch), else its Order Date; a part's from
+	# its own dispatch date. A number already stored with the prefix is shown as it is.
+	# Sorted by the number itself.
 	"invoice_id":     {"label": "Invoice Number", "select": "__INVOICE_DISPLAY__",
-	                   "sort": "LPAD(so.custom_invoice_no, 20, '0')", "type": "Data"},
-	"transporter":    {"label": "Transporter",    "select": "pl.transporter",          "type": "Data"},
-	"lr_number":      {"label": "LR No.",         "select": "dn.lr_no",                "type": "Data"},
-	"so_amount":      {"label": "Sales Order Amount", "select": "so.grand_total",      "type": "Currency"},
+	                   "sort": f"LPAD({_ROW_INVOICE}, 20, '0')", "type": "Data"},
+	"transporter":    {"label": "Transporter",    "select": _per_part("pl.transporter", "part.transporter"), "type": "Data"},
+	"lr_number":      {"label": "LR No.",         "select": _ROW_LR,                   "type": "Data"},
+	"so_amount":      {"label": "Sales Order Amount", "select": _first_row_only("so.grand_total"),
+	                   "plain": "so.grand_total", "type": "Currency"},
 	# What the submitted Delivery Notes invoiced, read live; before anything is
 	# dispatched, the value alpinos.so_invoice_value keeps on the order (the picked share
 	# of its selling price). Reading only the stored value showed 0 on every order whose
-	# notes went out before that value was maintained (Changes(HP) #42).
-	"invoice_amount": {"label": "Invoice Amount", "select": "__INVOICE_AMOUNT__", "type": "Currency"},
+	# notes went out before that value was maintained (Changes(HP) #42). A part's row shows
+	# what its own Pick List's Delivery Notes invoiced.
+	"invoice_amount": {"label": "Invoice Amount", "select": "__ROW_INVOICE_AMOUNT__", "type": "Currency"},
 	"amount_diff":    {"label": "Sales vs Invoice Difference Amount",
-	                   "select": "(IFNULL(so.grand_total, 0) - __INVOICE_AMOUNT__)",
+	                   "select": _first_row_only("(IFNULL(so.grand_total, 0) - __INVOICE_AMOUNT__)"),
 	                   "type": "Currency"},
-	"total_box":      {"label": "Total Box",      "select": "pl.total_box",            "type": "Float"},
-	"weight":         {"label": "Weight",         "select": "pl.weight",               "type": "Float"},
+	"total_box":      {"label": "Total Box",      "select": _per_part("pl.total_box", "part.total_box"), "type": "Float"},
+	"weight":         {"label": "Weight",         "select": _per_part("pl.weight", "part.weight"), "type": "Float"},
 	# The name, not the login, so sorting orders what the user actually reads.
 	"owner_name":     {"label": "Owner (Sales Order Created By)",
 	                   "select": "COALESCE(NULLIF(own.full_name, ''), so.owner)", "type": "Data"},
 	# Extras the page already showed, kept selectable so nothing regresses.
 	"po_date":        {"label": "PO Date",        "select": "so.custom_po_date",       "type": "Date"},
-	"pick_list":      {"label": "Pick List",      "select": "pl.pick_list",            "type": "Link"},
+	"pick_list":      {"label": "Pick List",      "select": _per_part("pl.pick_list", "part.pick_list"), "type": "Link"},
 	"pdf_ready":      {"label": "PDF Ready",
-	                   "select": "CASE WHEN IFNULL(so.custom_invoice_pdf,'') <> '' THEN 'Yes' ELSE 'No' END",
+	                   "select": _per_part(
+	                       "CASE WHEN IFNULL(so.custom_invoice_pdf,'') <> '' THEN 'Yes' ELSE 'No' END",
+	                       _PART_PDF_READY),
 	                   "type": "Data"},
 	"downloaded":     {"label": "Downloaded",
-	                   "select": "CASE WHEN IFNULL(so.custom_invoice_downloaded,0) = 1 THEN 'Yes' ELSE 'No' END",
+	                   "select": _per_part(
+	                       "CASE WHEN IFNULL(so.custom_invoice_downloaded,0) = 1 THEN 'Yes' ELSE 'No' END",
+	                       _PART_DOWNLOADED),
 	                   "type": "Data"},
 	# Changes(HP) #108: an order invoiced straight from the Sales Order (no Pick List / DN).
 	# Offered only to the sales and e-com roles (ONLY_INVOICE_ROLES).
@@ -228,8 +330,8 @@ COLUMNS = {
 	                   "type": "Data"},
 	# Every item line of the order added up, as ordered (Changes(HP) #80).
 	"total_ordered_qty": {"label": "Total Ordered Qty",
-	                      "select": "(SELECT IFNULL(SUM(soi.qty), 0) FROM `tabSales Order Item` soi"
-	                                " WHERE soi.parent = so.name)",
+	                      "select": _first_row_only("(SELECT IFNULL(SUM(soi.qty), 0) FROM `tabSales Order Item` soi"
+	                                                " WHERE soi.parent = so.name)"),
 	                      "type": "Float"},
 	# Combo-aware and per-row, so it is computed after the page is fetched.
 	"undispatched":   {"label": "Undispatched Items / Qty", "select": None,
@@ -249,21 +351,28 @@ _INVOICE_AMOUNT = (
 	" NULLIF(so.custom_total_invoice_value, 0), 0)"
 )
 _STATE = "COALESCE(NULLIF(baddr.state, ''), NULLIF(addr.state, ''))"
-_FY_DATE = "COALESCE(so.custom_dispatch_date, so.transaction_date)"
+# A part's invoice is raised on its own dispatch, so its year is its own Pick List's.
+_FY_DATE = _per_part(
+	"COALESCE(so.custom_dispatch_date, so.transaction_date)",
+	"COALESCE(part.dispatch_date, so.custom_dispatch_date, so.transaction_date)",
+)
 _FY_START = f"(YEAR({_FY_DATE}) - IF(MONTH({_FY_DATE}) < 4, 1, 0))"
 # The stored number without a file extension some orders carry ("6057.pdf"), Changes(HP) #42.3.
-_INVOICE_NO = "REGEXP_REPLACE(TRIM(so.custom_invoice_no), '[.][pP][dD][fF]$', '')"
+_INVOICE_NO = f"REGEXP_REPLACE(TRIM({_ROW_INVOICE}), '[.][pP][dD][fF]$', '')"
 _INVOICE_DISPLAY = (
-	"CASE WHEN IFNULL(so.custom_invoice_no, '') = '' THEN so.custom_invoice_no"
-	f" WHEN so.custom_invoice_no LIKE 'AHF/%%' THEN {_INVOICE_NO}"
+	f"CASE WHEN IFNULL({_ROW_INVOICE}, '') = '' THEN {_ROW_INVOICE}"
+	f" WHEN {_ROW_INVOICE} LIKE 'AHF/%%' THEN {_INVOICE_NO}"
 	f" WHEN {_FY_DATE} IS NULL THEN {_INVOICE_NO}"
 	f" ELSE CONCAT('AHF/', LPAD(MOD({_FY_START}, 100), 2, '0'), '-',"
 	f" LPAD(MOD({_FY_START} + 1, 100), 2, '0'), '/', {_INVOICE_NO}) END"
 )
+# What a part's own submitted Delivery Notes (_part_note) invoiced, priced as _INVOICE_AMOUNT is.
+_PART_INVOICE_AMOUNT = f"IFNULL(ROUND({_PART_ORDERED_VALUE} * so.grand_total / NULLIF(so.net_total, 0), 2), 0)"
 for _spec in COLUMNS.values():
 	if _spec["select"]:
 		_spec["select"] = (
 			_spec["select"]
+			.replace("__ROW_INVOICE_AMOUNT__", _per_part(_INVOICE_AMOUNT, _PART_INVOICE_AMOUNT))
 			.replace("__INVOICE_AMOUNT__", _INVOICE_AMOUNT)
 			.replace("__INVOICE_DISPLAY__", _INVOICE_DISPLAY)
 			.replace("__STATE__", _STATE)
@@ -328,6 +437,11 @@ def _dynamic_expression(prefix, doctype, link, df):
 	where = f"x.`{link}` = so.name AND x.docstatus < 2"
 	if doctype == "Delivery Note":
 		where += " AND IFNULL(x.is_return, 0) = 0"
+	# A part's row reads its own Pick List and the Delivery Notes made from it.
+	if doctype == "Pick List":
+		where += " AND (part.pick_list IS NULL OR x.name = part.pick_list)"
+	elif doctype == "Delivery Note":
+		where += f" AND (part.pick_list IS NULL OR {_part_note('x')})"
 	if df.fieldtype in _SUMMED:
 		agg = f"SUM({col})"
 	elif df.fieldtype in _LATEST:
@@ -368,7 +482,10 @@ def catalogue():
 	if not sees_only_invoice():
 		out.pop("only_invoice", None)
 	# A plain field the report already shows under its own name is not offered twice.
-	already = {spec["select"].replace("`", "") for spec in COLUMNS.values() if spec["select"]}
+	# (`plain`: the field itself, for a column shown only on an order's first part row)
+	already = {
+		(spec.get("plain") or spec["select"]).replace("`", "") for spec in COLUMNS.values() if spec["select"]
+	}
 
 	for prefix, doctype, link in SOURCES:
 		if not frappe.db.exists("DocType", doctype):
@@ -476,15 +593,47 @@ _JOINS = """
 	LEFT JOIN `tabAddress` addr ON addr.name = so.shipping_address_name
 	LEFT JOIN `tabAddress` baddr ON baddr.name = so.customer_address
 	LEFT JOIN `tabUser` own ON own.name = so.owner
+	LEFT JOIN `tabBuyer Master` pbm ON pbm.name = so.custom_offline_buyer_master
+	LEFT JOIN (
+		SELECT x.custom_sales_order_id AS so_id,
+		       x.name                  AS pick_list,
+		       ROW_NUMBER() OVER (PARTITION BY x.custom_sales_order_id ORDER BY x.creation, x.name) AS part_no,
+		       x.custom_po_no          AS pl_po_no,
+		       x.custom_transporter    AS transporter,
+		       x.custom_dispatch_date  AS dispatch_date,
+		       IFNULL(x.custom_total_box, 0)    AS total_box,
+		       IFNULL(x.custom_gross_weight, 0) AS weight,
+		       COALESCE(
+		           NULLIF(TRIM(x.custom_invoice_no), ''),
+		           (SELECT TRIM(xd.custom_invoice_no)
+		            FROM `tabDelivery Note` xd
+		            JOIN `tabDelivery Note Item` xdi ON xdi.parent = xd.name
+		            WHERE xdi.against_pick_list = x.name AND xd.docstatus < 2
+		              AND IFNULL(xd.custom_invoice_no, '') <> ''
+		            ORDER BY xd.modified DESC LIMIT 1),
+		           ''
+		       ) AS own_no
+		FROM `tabPick List` x
+		JOIN (
+			SELECT custom_sales_order_id AS so_id
+			FROM `tabPick List`
+			WHERE docstatus = 1 AND IFNULL(custom_sales_order_id, '') <> ''
+			GROUP BY custom_sales_order_id
+			HAVING COUNT(*) > 1
+		) xm ON xm.so_id = x.custom_sales_order_id
+		WHERE x.docstatus = 1
+	) part ON part.so_id = so.name
 """
 
 # Filter key -> (SQL, how the value is bound)
 _FILTERS = {
 	"channel":        None,  # handled by _channel_condition, never as a plain filter
-	"sales_order":    ("so.name LIKE %(sales_order)s", "like"),
+	# SOR-2627-07969/2 finds that part's row, SOR-2627-07969 every row of the order
+	"sales_order":    (f"{_SO_REF} LIKE %(sales_order)s", "like"),
 	"customer_po_no": ("COALESCE(NULLIF(so.po_no,''), NULLIF(so.custom_po_number,'')) LIKE %(customer_po_no)s", "like"),
-	"invoice_id":     ("so.custom_invoice_no LIKE %(invoice_id)s", "like"),
-	"lr_number":      ("dn.lr_no LIKE %(lr_number)s", "like"),
+	# a later part is found by its own invoice
+	"invoice_id":     (f"{_ROW_INVOICE} LIKE %(invoice_id)s", "like"),
+	"lr_number":      (f"{_ROW_LR} LIKE %(lr_number)s", "like"),
 	"customer":       ("so.customer = %(customer)s", "eq"),
 	# Changes(HP) #108: Yes / No (blank = both); for the sales and e-com roles
 	"only_invoice":   ("IFNULL(so.custom_only_invoice, 0) = %(only_invoice)s", "eq"),
@@ -494,8 +643,8 @@ _FILTERS = {
 	"state":          (f"{_STATE} = %(state)s", "eq"),
 	"order_date_from":    ("so.transaction_date >= %(order_date_from)s", "eq"),
 	"order_date_to":      ("so.transaction_date <= %(order_date_to)s", "eq"),
-	"dispatch_date_from": ("pl.dispatch_date >= %(dispatch_date_from)s", "eq"),
-	"dispatch_date_to":   ("pl.dispatch_date <= %(dispatch_date_to)s", "eq"),
+	"dispatch_date_from": (f"{_ROW_DISPATCH} >= %(dispatch_date_from)s", "eq"),
+	"dispatch_date_to":   (f"{_ROW_DISPATCH} <= %(dispatch_date_to)s", "eq"),
 	"po_date":        ("so.custom_po_date = %(po_date)s", "eq"),
 	# Changes(HP) #41: the user who created the Sales Order.
 	"created_by":     ("so.owner = %(created_by)s", "eq"),
@@ -523,10 +672,11 @@ def _parse(value, default):
 def _build(filters, columns, sort_field, sort_dir):
 	filters = _parse(filters, {}) or {}
 
-	# Membership of the queue is unchanged: an order with an invoice number, not
-	# cancelled. This mirrors the Pending Invoice Downloads report deliberately.
-	conditions = ["IFNULL(so.custom_invoice_no, '') <> ''", "so.docstatus < 2"]
-	params = {}
+	# Membership of the queue: an order with an invoice number, not cancelled; an order
+	# dispatched in parts, each part with its own invoice. This mirrors the Pending Invoice
+	# Downloads report deliberately.
+	conditions = [f"IFNULL({_ROW_INVOICE}, '') <> ''", "so.docstatus < 2"]
+	params = {"invoice_ext": _invoice_ext()}
 
 	chan_sql, chan_params = _channel_condition((filters.get("channel") or "").strip() or None)
 	conditions.append(chan_sql)
@@ -551,7 +701,12 @@ def _build(filters, columns, sort_field, sort_dir):
 
 	cat = catalogue()
 	select_keys = _clean_columns(columns)
-	selects = ["so.name AS sales_order"]
+	# The row's Sales Order ID (SOR-.../2 for a later part), the order itself (links and
+	# lookups), and what its downloads name (the order, or "<order>/<n>" for one part).
+	selects = [
+		f"{_SO_REF} AS sales_order", "so.name AS so_name",
+		"IFNULL(part.part_no, 0) AS part_no", f"{_ROW_KEY} AS row_key",
+	]
 	for key in select_keys:
 		spec = cat[key]
 		if spec["select"] and key != "sales_order":
@@ -567,9 +722,14 @@ def _build(filters, columns, sort_field, sort_dir):
 		sort_key = "order_date"
 	direction = "ASC" if str(sort_dir or "desc").lower() == "asc" else "DESC"
 	sort_expr = cat[sort_key].get("sort") or cat[sort_key]["select"]
-	order_by = f"{sort_expr} {direction}, so.name {direction}"
+	order_by = f"{sort_expr} {direction}, so.name {direction}, IFNULL(part.part_no, 0) ASC"
 
 	return " AND ".join(conditions), params, selects, order_by, select_keys
+
+
+def _invoice_ext():
+	"""The extension the invoice sync saves a PDF with (alpinos.partial_po_ref._invoice_files)."""
+	return frappe.db.get_single_value("Invoice Sync Settings", "pdf_extension") or ".pdf"
 
 
 def _fetch(filters, columns, sort_field, sort_dir, start=0, limit=None):
@@ -685,7 +845,8 @@ def attach_undispatched(rows):
 	ordered quantity. Counting only notes listed every item of an order that was picked
 	and invoiced but not yet noted, beside a Difference Amount of 0.
 	"""
-	names = [r["sales_order"] for r in rows if r.get("sales_order")]
+	# Per order (so_name): a later part's row (SOR-.../2) leaves it to the order's first row.
+	names = list(dict.fromkeys(r.get("so_name") or r["sales_order"] for r in rows if r.get("sales_order")))
 	pending = {}
 	for i in range(0, len(names), _CHUNK):
 		pending.update(_undispatched_for(names[i : i + _CHUNK]))
@@ -694,7 +855,8 @@ def attach_undispatched(rows):
 		frappe.get_all("Sales Order", filters={"name": ("in", names), "custom_only_invoice": 1}, pluck="name")
 	) if names and frappe.db.has_column("Sales Order", "custom_only_invoice") else set()
 	for r in rows:
-		items = [] if r.get("sales_order") in only else pending.get(r.get("sales_order"), [])
+		so = r.get("so_name") or r.get("sales_order")
+		items = [] if (so in only or cint(r.get("part_no")) >= 2) else pending.get(so, [])
 		r["undispatched"] = ", ".join(f"{i['item_code']} ({i['qty']})" for i in items)
 		# The full list behind the compact cell (Changes(HP) #41); not an export column.
 		r["undispatched_items"] = items
@@ -847,6 +1009,9 @@ def download_invoices_zip(names):
 	The shared endpoint is not changed. It also serves the Sales Order lists, and a Sales
 	user legitimately downloads E-com invoices from the E-com order list they are given,
 	so the channel rule belongs to the queue's own door rather than to that one.
+
+	`names` are the rows' keys (row_key): the order, or "<order>/<n>" for one part of an
+	order dispatched in parts, which downloads that part's own invoice.
 	"""
 	from alpinos.sales_order_api import download_sales_invoices_zip
 
@@ -1027,8 +1192,11 @@ def get_all_sales_orders(filters=None):
 	"""
 	_assert_can_read()
 	where, params, _sel, _ob, _keys = _build(filters, None, None, None)
+	# What each row's downloads name: the order, or "<order>/<n>" for one part of an order
+	# dispatched in parts, so a part downloads its own invoice and Pick List.
 	rows = frappe.db.sql(
-		f"SELECT so.name FROM `tabSales Order` so {_JOINS} WHERE {where} ORDER BY so.name",
+		f"SELECT {_ROW_KEY} FROM `tabSales Order` so {_JOINS} WHERE {where}"
+		" ORDER BY so.name, IFNULL(part.part_no, 0)",
 		params,
 	)
-	return [r[0] for r in rows]
+	return list(dict.fromkeys(r[0] for r in rows))

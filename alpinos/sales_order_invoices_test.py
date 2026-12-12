@@ -251,11 +251,13 @@ def _from_the_upload():
 	check("#51 the order's Total Invoice Value shows only when it has one invoice", _whole_order_value_not_put_on_one_part)
 
 	def _same_number_once():
+		# SOR-2627-02667 on live: 9080 was uploaded on 22 Sep, part 1's day; part 2's Pick List,
+		# made on 26 Sep, copied it from the order. It is part 1's invoice (12 Dec 2026).
 		legacy = _order("L", custom_invoice_no="9080")
-		_part(legacy, "L1", "2026-09-22 09:09:00")
-		pl2 = _part(legacy, "L2", "2026-09-26 10:26:00", custom_invoice_no="9080")
+		pl1 = _part(legacy, "L1", "2026-09-22 09:09:00")
+		_part(legacy, "L2", "2026-09-26 10:26:00", custom_invoice_no="9080")
 		out = I.get_sales_order_invoices(legacy)
-		_assert([(i["invoice_no"], i["pick_list"]) for i in out["invoices"]] == [("9080", pl2)], out["invoices"])
+		_assert([(i["invoice_no"], i["pick_list"]) for i in out["invoices"]] == [("9080", pl1)], out["invoices"])
 		_assert(I.invoice_counts([legacy]) == {legacy: 1}, I.invoice_counts([legacy]))
 
 	check("#51 a number on both the order and a Pick List is listed once", _same_number_once)

@@ -54,11 +54,9 @@ def get_delivery_note_data(name):
 		"owner_full_name": frappe.utils.get_fullname(dn.owner),
 		"posting_date": formatdate(str(dn.posting_date)) if dn.posting_date else "",
 		"custom_sales_order_id": dn.get("custom_sales_order_id") or "",
-		# Invoice No is set on the Sales Order; show its live value.
-		"custom_invoice_no": (
-			frappe.db.get_value("Sales Order", dn.get("custom_sales_order_id"), "custom_invoice_no")
-			if dn.get("custom_sales_order_id") else ""
-		) or "",
+		# Invoice No is set on the Sales Order; show its live value -- for a later part of an
+		# order dispatched in parts, that part's own invoice (the order's is Part 1's).
+		"custom_invoice_no": _note_invoice_nos([dn.name]).get(dn.name, ""),
 		"pick_list_name": pick_list_name,
 		"custom_lr_gr_no": dn.get("custom_lr_gr_no") or "",
 		"custom_dispatch_from": dn.get("custom_dispatch_from") or "",
@@ -303,19 +301,18 @@ def get_delivery_note_list(
 			["between", [f"{getdate(dispatch_from)} 00:00:00", _to[1]]] if dispatch_from else _to
 		)
 
-	# Sales Order and Invoice No both narrow the same column. Invoice No is the ORDER's
-	# live value -- the same one the list shows -- not the copy stored on the note, which
-	# is written once and can lag.
+	# Invoice No is the ORDER's live value -- the same one the list shows -- not the copy
+	# stored on the note, which is written once and can lag. A later part of an order
+	# dispatched in parts is found by its own invoice, not the order's (Part 1's).
 	_so_ids = None
-	if sales_order or invoice_no:
-		_so_filters = {}
-		if sales_order:
-			_so_filters["name"] = ["like", f"%{sales_order}%"]
-		if invoice_no:
-			_so_filters["custom_invoice_no"] = ["like", f"%{invoice_no}%"]
-		_so_ids = set(frappe.get_all("Sales Order", filters=_so_filters, pluck="name"))
-	if _so_ids is not None:
+	if sales_order:
+		_so_ids = set(frappe.get_all(
+			"Sales Order", filters={"name": ["like", f"%{sales_order}%"]}, pluck="name"))
 		filters["custom_sales_order_id"] = ["in", sorted(_so_ids) or ["__no_match__"]]
+	if invoice_no:
+		from alpinos.sales_order_invoices import delivery_notes_with_invoice
+
+		filters["name"] = ["in", delivery_notes_with_invoice(invoice_no) or ["__no_match__"]]
 
 	# A dedicated DN User only sees DNs assigned to them; admins/managers see all.
 	_roles = set(frappe.get_roles())
@@ -388,17 +385,11 @@ def get_delivery_note_list(
 		r["buyer_id"] = _buyers.get(r.get("custom_sales_order_id")) or ""
 
 	# Invoice No lives on the Sales Order (set after the DN is made); the DN's own
-	# copy is usually empty, so show the SO's live value.
-	so_ids = list({r.custom_sales_order_id for r in rows if r.get("custom_sales_order_id")})
-	inv_by_so = {}
-	if so_ids:
-		for so in frappe.get_all(
-			"Sales Order", filters={"name": ["in", so_ids]}, fields=["name", "custom_invoice_no"]
-		):
-			inv_by_so[so.name] = so.custom_invoice_no or ""
+	# copy is usually empty, so show the SO's live value -- a later part's own invoice.
+	inv_by_dn = _note_invoice_nos([r.name for r in rows])
 
 	for r in rows:
-		r["custom_invoice_no"] = inv_by_so.get(r.get("custom_sales_order_id"), "")
+		r["custom_invoice_no"] = inv_by_dn.get(r.name, "")
 		if r.get("custom_dispatch_date"):
 			try:
 				r["custom_dispatch_date"] = formatdate(str(r["custom_dispatch_date"])[:10])
@@ -428,14 +419,13 @@ def _require_lr_roles():
 		frappe.throw(frappe._("Only Warehouse Admin / Manager can bulk-update LR No."))
 
 
-def _so_po_invoice(so_id):
-	"""(Customer PO, Invoice No) for a Sales Order — PO prefers the e-com PO number."""
-	if not so_id:
-		return "", ""
-	r = frappe.db.get_value(
-		"Sales Order", so_id, ["po_no", "custom_po_number", "custom_invoice_no"], as_dict=True
-	) or {}
-	return (r.get("custom_po_number") or r.get("po_no") or ""), (r.get("custom_invoice_no") or "")
+def _note_invoice_nos(dn_names):
+	"""{delivery note: invoice no}: the order's live number, except that a later part of an
+	order dispatched in parts shows its own invoice (blank until it has one), never the
+	order's, which is Part 1's (SOR-2627-07969/2 showed 13584, 12 Dec 2026)."""
+	from alpinos.sales_order_invoices import delivery_note_parts
+
+	return {dn: (part.invoice_no or "") for dn, part in delivery_note_parts(dn_names).items()}
 
 
 # Changes(HP) #45: the bulk LR sheet carries the dispatch line as the Delivery Note list
@@ -518,9 +508,10 @@ def _lr_rows(names=None):
 			order_by="name",
 		)
 	picks = _lr_pick_lists([dn.name for dn in dns])
+	invoices = _note_invoice_nos([dn.name for dn in dns])
 	for dn in dns:
 		dn["pick_list"] = picks.get(dn.name, "")
-		dn["invoice_id"] = _so_po_invoice(dn.get("custom_sales_order_id"))[1]
+		dn["invoice_id"] = invoices.get(dn.name, "")
 		dn["posting_date"] = getdate(dn.get("posting_date")) if dn.get("posting_date") else None
 		dn["custom_dispatch_date"] = (
 			getdate(dn.get("custom_dispatch_date")) if dn.get("custom_dispatch_date") else None

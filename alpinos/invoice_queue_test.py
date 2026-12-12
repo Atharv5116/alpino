@@ -115,7 +115,9 @@ class Fixture:
 		_insert("Pick List", name=f"{t}-PL-1", docstatus=1, custom_sales_order_id=self.ecom,
 			custom_dispatch_date=self.pl_date, custom_transporter="T1", custom_po_no="PLPO-1",
 			custom_total_box=2, custom_gross_weight=10.5)
-		_insert("Pick List", name=f"{t}-PL-2", docstatus=1, custom_sales_order_id=self.ecom,
+		# A draft second Pick List: two SUBMITTED ones make the order one row per part
+		# (partial_po_ref, 12 Dec 2026), which ofr_parts_downloads_test covers.
+		_insert("Pick List", name=f"{t}-PL-2", docstatus=0, custom_sales_order_id=self.ecom,
 			custom_dispatch_date=add_days(self.day, 1), custom_transporter="T2", custom_po_no="PLPO-1",
 			custom_total_box=1, custom_gross_weight=4.5)
 		# Two notes on one order, so a summed dynamic column has something to add.

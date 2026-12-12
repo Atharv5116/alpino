@@ -354,7 +354,11 @@ def get_pick_list_entry_list(
 		r["buyer_id"] = _buyers.get(r.get("custom_sales_order_id")) or ""
 
 	# Invoice No lives on the Sales Order (set after the PL is made); the PL's own
-	# copy is usually stale, so show the SO's live value.
+	# copy is usually stale, so show the SO's live value. In an order dispatched in parts
+	# that is Part 1's: a later part shows its own invoice, blank until it has one
+	# (SOR-2627-07969/2 showed 13584, 12 Dec 2026).
+	from alpinos.partial_po_ref import _earlier_part_exists, part_invoice_no, parts_of_orders
+
 	so_ids = list({r.custom_sales_order_id for r in data if r.get("custom_sales_order_id")})
 	inv_by_so = {}
 	if so_ids:
@@ -362,8 +366,23 @@ def get_pick_list_entry_list(
 			"Sales Order", filters={"name": ["in", so_ids]}, fields=["name", "custom_invoice_no"]
 		):
 			inv_by_so[r.name] = r.custom_invoice_no or ""
+	parts_by_so = parts_of_orders(so_ids) if so_ids else {}
 	for r in data:
-		r["custom_invoice_no"] = inv_by_so.get(r.get("custom_sales_order_id"), "")
+		so = r.get("custom_sales_order_id")
+		own, order_no = r.get("custom_invoice_no"), inv_by_so.get(so, "")
+		parts = parts_by_so.get(so) or []
+		part = next((p for p in parts if p.pick_list == r.name), None)
+		draft = None
+		if not part and parts and parts[0].pick_list:
+			draft = frappe.db.get_value("Pick List", r.name, ["docstatus", "creation"], as_dict=True)
+		if part:
+			# a submitted part: its own invoice once the order is in parts
+			r["custom_invoice_no"] = part.invoice_no if len(parts) > 1 else order_no
+		elif draft and draft.docstatus == 0 and _earlier_part_exists(so, r.name, draft.creation):
+			# a draft made after a submitted part is the next part: only its own invoice
+			r["custom_invoice_no"] = part_invoice_no(own, order_no, first=False)
+		else:
+			r["custom_invoice_no"] = order_no
 
 	return {
 		"data": data,

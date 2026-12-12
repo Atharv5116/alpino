@@ -3,12 +3,13 @@
  "allow_rename": 0,
  "autoname": "hash",
  "creation": "2026-08-13 00:00:00.000000",
- "description": "One row per (Sales Order, user) invoice download. Drives the per-user Pending Invoice Downloads list: an invoice drops off the list of whoever downloaded it, and stays on everyone else's.",
+ "description": "One row per (Sales Order, invoice, user) download. Drives the per-user Pending Invoice Downloads list: an invoice drops off the list of whoever downloaded it, and stays on everyone else's. An order dispatched in parts has one invoice per part; a row without an Invoice No (before 12 Dec 2026) stands for the order's own invoice.",
  "doctype": "DocType",
  "editable_grid": 0,
  "engine": "InnoDB",
  "field_order": [
   "sales_order",
+  "invoice_no",
   "user",
   "downloaded_on"
  ],
@@ -23,6 +24,13 @@
    "read_only": 1,
    "reqd": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "invoice_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Invoice No",
+   "read_only": 1
   },
   {
    "fieldname": "user",
@@ -45,7 +53,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-08-13 00:00:00.000000",
+ "modified": "2026-12-12 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alpinos Development",
  "name": "Alpino Invoice Download",

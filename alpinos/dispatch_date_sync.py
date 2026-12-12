@@ -11,7 +11,9 @@ A change travels along the document's own links only:
 
 When an order is dispatched in several rounds, each round has its own Pick List and
 Delivery Note; changing one round moves the order's date (the most recent change wins)
-but never rewrites the date of another round that already went out.
+but never rewrites the date of another round that already went out. While the rest of a
+Partial PO is still to go out, the order keeps its date, the plan for that rest
+(see _order_follows).
 
 Everything is written with frappe.db.set_value, so the writes fire no hooks and the
 sync cannot loop back on itself, and every document that changes gets a Field Change
@@ -137,6 +139,35 @@ def _pick_lists_of_delivery_note(delivery_note):
 # ------------------------------------------------------------- propagation
 
 
+def _order_follows(sales_order, pick_lists):
+	"""Does the order take a date changed on one of these Pick Lists (or a note made from them)?
+
+	Changes(HP) #35: yes, the most recent change wins. Except while the rest of a Partial
+	PO is still to go out: then the order's own date is the plan for that rest (set when
+	part 1 shipped short, partial_dispatch.apply_partial_future_dispatch, or carried by
+	the rest's draft Pick List), and a date corrected on a part already submitted stays
+	on that part. Found on SOR-2627-07969, 12 Dec 2026.
+	"""
+	names = {p for p in pick_lists or [] if p}
+	if not sales_order or not names:
+		return True
+	rows = frappe.get_all(
+		"Pick List",
+		filters={"custom_sales_order_id": sales_order, "docstatus": ("<", 2)},
+		fields=["name", "docstatus"],
+		order_by="creation asc, name asc",
+	)
+	changed = [i for i, r in enumerate(rows) if r.name in names]
+	if not changed or any(cint(rows[i].docstatus) == 0 for i in changed):
+		return True  # not a part of this order, or the plan itself (a draft) changed
+	if any(cint(r.docstatus) == 0 for r in rows[max(changed) + 1:]):
+		return False  # the rest is already drafted: its date is the order's
+	from alpinos.forced_close import is_force_closed
+	from alpinos.partial_dispatch import is_partial_round
+
+	return not (is_partial_round(sales_order) and not is_force_closed(sales_order))
+
+
 def from_pick_list(pick_list, value):
 	"""A Pick List's date is now `value`: carry it to its order and its notes."""
 	day = _day(value)
@@ -144,7 +175,7 @@ def from_pick_list(pick_list, value):
 		return
 	source = f"Pick List {pick_list}"
 	so = _sales_order_of_pick_list(pick_list)
-	if so:
+	if so and _order_follows(so, [pick_list]):
 		_set("Sales Order", so, day, source)
 		_reschedule(so, day)
 	for dn in _delivery_notes_of_pick_list(pick_list):
@@ -159,10 +190,11 @@ def from_delivery_note(delivery_note, value):
 		return
 	source = f"Delivery Note {delivery_note}"
 	so = _sales_order_of_delivery_note(delivery_note)
-	if so:
+	pick_lists = _pick_lists_of_delivery_note(delivery_note)
+	if so and _order_follows(so, pick_lists):
 		_set("Sales Order", so, day, source)
 		_reschedule(so, day)
-	for pl in _pick_lists_of_delivery_note(delivery_note):
+	for pl in pick_lists:
 		_set("Pick List", pl, day, source)
 	_post_dispatch(delivery_note, day, source)
 

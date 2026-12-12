@@ -858,10 +858,87 @@ def _invoice_file_base(name, invoice_no):
 	return "{0} - {1}".format(so, tag) if tag else so
 
 
+def split_download_key(key):
+	"""(sales order, part no) of what a download names.
+
+	The Order Fulfilment Report and Pending Invoice Downloads name each part of an order
+	dispatched in parts "<order>/<part no>" ("/1" is Part 1 on its own), so a row downloads its
+	own invoice and Pick List. A plain order name is the whole order: part None."""
+	import re
+
+	key = str(key or "").strip()
+	m = re.match(r"^(?P<so>.+?)/(?P<n>[0-9]+)$", key)
+	if m and cint(m.group("n")) >= 1:
+		return m.group("so").strip(), cint(m.group("n"))
+	return key, None
+
+
+def order_invoices(names):
+	"""[(key, sales order, [invoice, ...])] for what a download names (split_download_key).
+
+	Each invoice is a dict: sales_order, pick_list, part_no, reference, invoice_no, invoice_pdf,
+	own. `own` is the order's own invoice (custom_invoice_no): only its download sets the
+	order's Downloaded flag.
+
+	An order not dispatched in parts (at most one submitted Pick List) has the invoice and PDF
+	it always had. An order in parts has one invoice per part (alpinos.partial_po_ref): the
+	order's own PDF is Part 1's only, a later part's is the file the invoice sync attached under
+	its own number (SOR-2627-07969, 12 Dec 2026). The whole order is every part that has an
+	invoice; "<order>/<n>" is part n alone.
+	"""
+	from alpinos.partial_po_ref import parts_of_orders
+
+	keys = [(k,) + split_download_key(k) for k in (names or []) if k]
+	sos = list(dict.fromkeys(so for _k, so, _n in keys if so))
+	orders = {
+		r.name: r for r in frappe.get_all(
+			"Sales Order", filters={"name": ["in", sos]},
+			fields=["name", "custom_invoice_no", "custom_invoice_pdf"],
+		)
+	} if sos else {}
+	parts = parts_of_orders(list(orders))
+	out = []
+	for key, so, n in keys:
+		o = orders.get(so)
+		if not o:
+			out.append((key, so, []))
+			continue
+		mine = parts.get(so) or []
+		order_no = (o.custom_invoice_no or "").strip()
+		if len(mine) <= 1:
+			invoices = [] if (n or 1) > 1 else [frappe._dict(
+				sales_order=so, pick_list=mine[0].pick_list if mine else None, part_no=1, reference=so,
+				invoice_no=order_no, invoice_pdf=(o.custom_invoice_pdf or "").strip(), own=True,
+			)]
+		else:
+			chosen = [p for p in mine if p.part_no == n] if n else ([p for p in mine if p.invoice_no] or mine[:1])
+			invoices, seen = [], set()
+			for p in chosen:
+				if p.invoice_no and p.invoice_no in seen:
+					continue
+				seen.add(p.invoice_no)
+				invoices.append(frappe._dict(p, own=bool(p.invoice_no) and p.invoice_no == order_no))
+		out.append((key, so, invoices))
+	return out
+
+
+def _mark_invoice_downloaded(invoice):
+	"""After a download: the order's flag for its own invoice, and this user's record of it."""
+	from alpinos.alpinos_development.doctype.alpino_invoice_download.alpino_invoice_download import (
+		log as log_invoice_download,
+	)
+
+	if invoice.own:
+		frappe.db.set_value("Sales Order", invoice.sales_order, "custom_invoice_downloaded", 1, update_modified=False)
+	log_invoice_download(invoice.sales_order, invoice_no=invoice.invoice_no)
+
+
 @frappe.whitelist()
 def download_sales_invoices_zip(names):
-	"""Bulk export the fetched Sales Invoice PDFs (custom_invoice_pdf) for the selected
-	Sales Orders into one ZIP; orders without a fetched invoice are skipped."""
+	"""Bulk export the fetched invoice PDFs of the selected Sales Orders into one ZIP; orders
+	without a fetched invoice are skipped. An order dispatched in parts gives every part's
+	invoice, and "<order>/<n>" (a row of the Order Fulfilment Report or Pending Invoice
+	Downloads) just that part's (order_invoices)."""
 	import json
 	import zipfile
 	from io import BytesIO
@@ -876,52 +953,47 @@ def download_sales_invoices_zip(names):
 	added = 0
 	used = {}
 	exported = []
+	seen = set()
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-		for name in names:
+		for _key, name, invoices in order_invoices(names):
 			# get_file / this loop respect read permission on the order.
-			if not frappe.has_permission("Sales Order", "read", doc=name):
+			if not name or not frappe.has_permission("Sales Order", "read", doc=name):
 				continue
-			row = frappe.db.get_value(
-				"Sales Order", name, ["custom_invoice_pdf", "custom_invoice_no"], as_dict=True
-			) or {}
-			file_url = (row.get("custom_invoice_pdf") or "").strip()
-			if not file_url:
-				continue
-			try:
-				content = get_file(file_url)[1]
-				if isinstance(content, str):
-					content = content.encode("utf-8")
-			except Exception:
-				frappe.log_error(title="Bulk invoice export: cannot read {0} ({1})".format(file_url, name))
-				continue
-			base = _invoice_file_base(name, row.get("custom_invoice_no"))
-			fname = base + ".pdf"
-			# two orders can share an invoice no; keep both files rather than overwrite
-			if fname in used:
-				used[fname] += 1
-				fname = "{0} ({1}).pdf".format(base, used[fname])
-			else:
-				used[fname] = 0
-			zf.writestr(fname, content)
-			added += 1
-			exported.append(name)
+			for invoice in invoices:
+				file_url = (invoice.invoice_pdf or "").strip()
+				if not file_url or (name, invoice.invoice_no, file_url) in seen:
+					continue
+				seen.add((name, invoice.invoice_no, file_url))
+				try:
+					content = get_file(file_url)[1]
+					if isinstance(content, str):
+						content = content.encode("utf-8")
+				except Exception:
+					frappe.log_error(title="Bulk invoice export: cannot read {0} ({1})".format(file_url, name))
+					continue
+				base = _invoice_file_base(name, invoice.invoice_no)
+				fname = base + ".pdf"
+				# two orders can share an invoice no; keep both files rather than overwrite
+				if fname in used:
+					used[fname] += 1
+					fname = "{0} ({1}).pdf".format(base, used[fname])
+				else:
+					used[fname] = 0
+				zf.writestr(fname, content)
+				added += 1
+				exported.append(invoice)
 
 	if not added:
 		frappe.throw(_("None of the selected Sales Orders have a fetched invoice PDF yet."))
 
-	# Mark the exported orders as downloaded so they drop off the "Pending Invoice
+	# Mark the exported invoices as downloaded so they drop off the "Pending Invoice
 	# Downloads" list. No skip/validation here — a bulk export always downloads
 	# everything selected that has a PDF, even if downloaded before.
-	# The pending list is per-user: the log row is what hides the order from THIS
-	# user, while the flag stays as "someone has downloaded this" for the order
-	# list's SI indicator.
-	from alpinos.alpinos_development.doctype.alpino_invoice_download.alpino_invoice_download import (
-		log as log_invoice_download,
-	)
-
-	for name in exported:
-		frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
-		log_invoice_download(name)
+	# The pending list is per user and per invoice: the log row is what hides the invoice
+	# from THIS user, while the flag stays as "someone has downloaded the order's own
+	# invoice" for the order list's SI indicator.
+	for invoice in exported:
+		_mark_invoice_downloaded(invoice)
 	frappe.db.commit()
 
 	frappe.local.response.filename = "sales-invoices-{0}.zip".format(added)
@@ -932,8 +1004,9 @@ def download_sales_invoices_zip(names):
 @frappe.whitelist()
 def download_orders_with_invoices_pdf(names, no_letterhead=0):
 	"""Bulk 'Order + Invoice' download: one merged PDF, each SO's PDF followed by its
-	fetched invoice PDF (custom_invoice_pdf). Orders with no fetched invoice contribute
-	only their SO pages."""
+	fetched invoice PDF (custom_invoice_pdf), or for an order dispatched in parts every
+	part's fetched invoice in part order (order_invoices). Orders with no fetched invoice
+	contribute only their SO pages."""
 	import json
 	from io import BytesIO
 	from pypdf import PdfReader, PdfWriter
@@ -955,10 +1028,10 @@ def download_orders_with_invoices_pdf(names, no_letterhead=0):
 		for page in PdfReader(BytesIO(pdf_bytes)).pages:
 			writer.add_page(page)
 
-	for name in names:
+	for key, name, invoices in order_invoices(names):
 		# get_print / get_file both enforce read permission on the order.
-		if not frappe.has_permission("Sales Order", "read", doc=name):
-			failed.append(name)
+		if not name or not frappe.has_permission("Sales Order", "read", doc=name):
+			failed.append(key)
 			continue
 		# 1) Sales Order pages (always).
 		try:
@@ -966,22 +1039,26 @@ def download_orders_with_invoices_pdf(names, no_letterhead=0):
 			orders_added += 1
 		except Exception:
 			frappe.log_error(title="Order+Invoice: SO PDF failed for {0}".format(name))
-			failed.append(name)
+			failed.append(key)
 			continue
 		# 2) Its invoice pages, right after (skip cleanly when not fetched yet).
-		file_url = (frappe.db.get_value("Sales Order", name, "custom_invoice_pdf") or "").strip()
-		if not file_url:
-			missing_invoice.append(name)
-			continue
-		try:
-			content = get_file(file_url)[1]
-			if isinstance(content, str):
-				content = content.encode("utf-8")
-			_append(content)
-			frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
-		except Exception:
-			frappe.log_error(title="Order+Invoice: invoice PDF failed for {0} ({1})".format(name, file_url))
-			missing_invoice.append(name)
+		appended = 0
+		for invoice in invoices:
+			file_url = (invoice.invoice_pdf or "").strip()
+			if not file_url:
+				continue
+			try:
+				content = get_file(file_url)[1]
+				if isinstance(content, str):
+					content = content.encode("utf-8")
+				_append(content)
+				appended += 1
+				if invoice.own:
+					frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
+			except Exception:
+				frappe.log_error(title="Order+Invoice: invoice PDF failed for {0} ({1})".format(name, file_url))
+		if not appended:
+			missing_invoice.append(key)
 
 	if not orders_added:
 		frappe.throw(_("Could not generate any Sales Order PDFs for the selection."))
@@ -1000,8 +1077,12 @@ BUNDLE_PARTS = ("so", "pl", "invoice")
 BUNDLE_LABELS = {"so": "Sales Order", "pl": "Pick List", "invoice": "Invoice"}
 
 
-def _pick_list_for(sales_order):
-	"""The live Pick List raised against an order, oldest first (the one that shipped)."""
+def _pick_list_for(sales_order, invoice=None):
+	"""The Pick List whose packing sheet goes with an invoice: its own part's (order_invoices),
+	so each part of an order dispatched in parts brings its own; with no submitted Pick List
+	yet, the live one raised against the order, oldest first (the one that shipped)."""
+	if invoice and invoice.get("pick_list"):
+		return invoice.pick_list
 	return frappe.db.get_value(
 		"Pick List",
 		{"custom_sales_order_id": sales_order, "docstatus": ["<", 2]},
@@ -1010,12 +1091,15 @@ def _pick_list_for(sales_order):
 	)
 
 
-def _bundle_parts(name, wanted, format_name, no_letterhead):
+def _bundle_parts(name, wanted, format_name, no_letterhead, invoice=None):
 	"""The requested documents for `name` as SEPARATE files. Returns (parts[], missing[]).
 
 	parts is a list of (label, extension, bytes) in reading order. They are kept apart
 	rather than merged: the operator forwards the invoice to one place and the pick list
 	to another, and a merge cannot be taken apart again.
+
+	`invoice` is one of the order's invoices (order_invoices; the order's own when not given):
+	its Pick List and its file, so a later part of an order dispatched in parts brings its own.
 
 	A part that cannot be produced is reported rather than failing the whole bundle: a
 	pick list that was never raised, or an invoice not yet fetched from Drive, should
@@ -1023,6 +1107,10 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 	"""
 	from frappe.utils.file_manager import get_file
 
+	if invoice is None:
+		invoice = next(iter(order_invoices([name])[0][2]), None) or frappe._dict(
+			sales_order=name, pick_list=None, invoice_no="", invoice_pdf="", own=True
+		)
 	produced, missing = [], []
 
 	for part in BUNDLE_PARTS:
@@ -1038,7 +1126,7 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 					),
 				))
 			elif part == "pl":
-				pick_list = _pick_list_for(name)
+				pick_list = _pick_list_for(name, invoice)
 				if not pick_list:
 					missing.append(BUNDLE_LABELS[part])
 					continue
@@ -1050,7 +1138,7 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 					),
 				))
 			else:
-				file_url = (frappe.db.get_value("Sales Order", name, "custom_invoice_pdf") or "").strip()
+				file_url = (invoice.invoice_pdf or "").strip()
 				if not file_url:
 					missing.append(BUNDLE_LABELS[part])
 					continue
@@ -1060,16 +1148,10 @@ def _bundle_parts(name, wanted, format_name, no_letterhead):
 				# Keep whatever the invoice actually is; it is not always a PDF.
 				ext = (file_url.rsplit(".", 1)[-1] or "pdf").lower() if "." in file_url else "pdf"
 				produced.append((BUNDLE_LABELS[part], ext, content))
-				# Still stamped, but it no longer decides the Order Fulfilment Report's rows.
-				# The per-user record keeps the Pending Invoice Downloads report right.
-				frappe.db.set_value(
-					"Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False
-				)
-				from alpinos.alpinos_development.doctype.alpino_invoice_download.alpino_invoice_download import (
-					log as log_invoice_download,
-				)
-
-				log_invoice_download(name)
+				# Still stamped (for the order's own invoice), but it no longer decides the Order
+				# Fulfilment Report's rows. The per-user, per-invoice record keeps the Pending
+				# Invoice Downloads report right.
+				_mark_invoice_downloaded(invoice)
 		except Exception:
 			frappe.log_error(title="Bundle: {0} failed for {1}".format(part, name))
 			missing.append(BUNDLE_LABELS[part])
@@ -1152,24 +1234,38 @@ def build_bundle(names, wanted, no_letterhead=0):
 	no_letterhead = cint(no_letterhead)
 
 	built, skipped, incomplete = [], [], []
-	for name in names:
-		if not frappe.has_permission("Sales Order", "read", doc=name):
-			skipped.append(name)
+	# An order dispatched in parts gives each part's invoice with that part's own Pick List;
+	# "<order>/<n>" (an Order Fulfilment Report row) is that part alone (order_invoices).
+	for key, name, invoices in order_invoices(names):
+		if not name or not invoices or not frappe.has_permission("Sales Order", "read", doc=name):
+			skipped.append(key)
 			continue
-		invoice_no = frappe.db.get_value("Sales Order", name, "custom_invoice_no")
-		produced, missing = _bundle_parts(name, wanted, format_name, no_letterhead)
-		if not produced:
-			skipped.append(name)
-			continue
-		base = _invoice_file_base(name, invoice_no)
-		for label, ext, content in produced:
-			if label == BUNDLE_LABELS["invoice"]:
-				# Changes(HP) #42.3: the invoice file is "<order> - <invoice no>.<ext>".
-				built.append(("{0}.{1}".format(base, ext), content))
+		any_produced, missing_all = False, []
+		for i, invoice in enumerate(invoices):
+			# the Sales Order itself once, with its first invoice
+			want = wanted if i == 0 else [p for p in wanted if p != "so"]
+			if not want:
+				continue
+			produced, missing = _bundle_parts(name, want, format_name, no_letterhead, invoice)
+			missing_all += [m for m in missing if m not in missing_all]
+			if not produced:
+				continue
+			any_produced = True
+			if invoice.own or invoice.invoice_no or not invoice.pick_list:
+				base = _invoice_file_base(name, invoice.invoice_no)
 			else:
-				built.append(("{0} - {1}.{2}".format(base, label, ext), content))
-		if missing:
-			incomplete.append("{0} (no {1})".format(name, ", ".join(missing)))
+				base = "{0} - {1}".format(str(name).replace("/", "-"), str(invoice.pick_list).replace("/", "-"))
+			for label, ext, content in produced:
+				if label == BUNDLE_LABELS["invoice"]:
+					# Changes(HP) #42.3: the invoice file is "<order> - <invoice no>.<ext>".
+					built.append(("{0}.{1}".format(base, ext), content))
+				else:
+					built.append(("{0} - {1}.{2}".format(base, label, ext), content))
+		if not any_produced:
+			skipped.append(key)
+			continue
+		if missing_all:
+			incomplete.append("{0} (no {1})".format(key, ", ".join(missing_all)))
 	return built, skipped, incomplete
 
 
@@ -1188,7 +1284,8 @@ def bundle_zip(built):
 @frappe.whitelist()
 def sales_invoices_availability(names):
 	"""How many of the selected Sales Orders have a fetched invoice PDF (lets the list page
-	warn before opening the bulk download)."""
+	warn before opening the bulk download). An order dispatched in parts counts when any
+	part's invoice is fetched, since the download takes every part's (order_invoices)."""
 	import json
 
 	if isinstance(names, str):
@@ -1196,13 +1293,13 @@ def sales_invoices_availability(names):
 	if not names:
 		return {"available": 0, "missing": [], "total": 0}
 	available, missing = 0, []
-	for name in names:
-		if not frappe.has_permission("Sales Order", "read", doc=name):
+	for key, name, invoices in order_invoices(names):
+		if not name or not frappe.has_permission("Sales Order", "read", doc=name):
 			continue
-		if (frappe.db.get_value("Sales Order", name, "custom_invoice_pdf") or "").strip():
+		if any((i.invoice_pdf or "").strip() for i in invoices):
 			available += 1
 		else:
-			missing.append(name)
+			missing.append(key)
 	return {"available": available, "missing": missing, "total": len(names)}
 
 
@@ -1213,9 +1310,14 @@ def download_single_invoice(name, invoice_no=None):
 	Never blocks, so it can be reused.
 
 	invoice_no picks one of the order's invoices when it has one per part (Changes(HP) #51:
-	SOR-.../2's invoice sits on its Pick List, its PDF attached to the order)."""
+	SOR-.../2's invoice sits on its Pick List, its PDF attached to the order). `name` may also
+	be "<order>/<n>", a part's row in Pending Invoice Downloads (order_invoices). Only that
+	invoice is recorded as downloaded: taking Part 2's leaves Part 1's pending, and the
+	reverse (12 Dec 2026)."""
 	from frappe.utils.file_manager import get_file
 
+	key = name
+	name, part_no = split_download_key(name)
 	if not name or not frappe.db.exists("Sales Order", name):
 		frappe.throw(_("Sales Order not found."))
 	if not frappe.has_permission("Sales Order", "read", doc=name):
@@ -1223,30 +1325,34 @@ def download_single_invoice(name, invoice_no=None):
 	row = frappe.db.get_value(
 		"Sales Order", name, ["custom_invoice_pdf", "custom_invoice_no"], as_dict=True
 	) or {}
+	own_no = (row.get("custom_invoice_no") or "").strip()
 	file_url = (row.get("custom_invoice_pdf") or "").strip()
 	invoice_no = (invoice_no or "").strip()
-	if invoice_no and invoice_no != (row.get("custom_invoice_no") or "").strip():
-		from alpinos.sales_order_invoices import get_sales_order_invoices
-
-		match = next((i for i in get_sales_order_invoices(name)["invoices"] if i["invoice_no"] == invoice_no), None)
+	if not invoice_no and part_no:
+		found = next(iter(order_invoices([key])[0][2]), None)
+		invoice_no = (found.invoice_no if found else "") or ""
+		if not invoice_no:
+			frappe.throw(_("This Sales Order has no invoice PDF to download."))
+	invoice = frappe._dict(sales_order=name, invoice_no=invoice_no or own_no, own=True)
+	if invoice_no and invoice_no != own_no:
+		match = next((i for i in order_invoices([name])[0][2] if i.invoice_no == invoice_no), None)
 		if not match:
 			frappe.throw(_("Invoice {0} is not linked to {1}.").format(invoice_no, name))
-		file_url = (match.get("invoice_pdf") or "").strip()
+		file_url = (match.invoice_pdf or "").strip()
 		if not file_url:
 			frappe.throw(_("Invoice {0} has no PDF yet.").format(invoice_no))
+		invoice = match
 	if not file_url:
 		frappe.throw(_("This Sales Order has no invoice PDF to download."))
 	content = get_file(file_url)[1]
 	if isinstance(content, str):
 		content = content.encode("utf-8")
 	base = _invoice_file_base(name, invoice_no or row.get("custom_invoice_no"))
-	from alpinos.alpinos_development.doctype.alpino_invoice_download.alpino_invoice_download import (
-		log as log_invoice_download,
-	)
-	if not frappe.db.get_value("Sales Order", name, "custom_invoice_downloaded"):
+	# The flag for the order's own invoice only; the record per user and per invoice, so a
+	# second person's download is recorded even after the flag is set.
+	if invoice.own and not frappe.db.get_value("Sales Order", name, "custom_invoice_downloaded"):
 		frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
-	# Per user, so a second person's download is recorded even after the flag is set.
-	log_invoice_download(name)
+	_mark_invoice_downloaded(frappe._dict(invoice, own=False))
 	frappe.db.commit()
 	frappe.local.response.filename = base + ".pdf"
 	frappe.local.response.filecontent = content

@@ -311,6 +311,24 @@ def _run_invoice_sync(mapping):
 	}
 
 
+def _part_one_days(so_id):
+	"""The days to look for the order's own (Part 1) invoice under: its first Pick List's
+	dispatch date, then the order's.
+
+	Partial PO (12 Dec 2026): once part 1 ships short the order's date moves on to the
+	plan for the rest, which can be next month, while part 1's invoice is filed under the
+	month part 1 went out. For an order in one part both are the same day."""
+	first = frappe.get_all(
+		"Pick List",
+		filters={"custom_sales_order_id": so_id, "docstatus": 1},
+		fields=["custom_dispatch_date"],
+		order_by="creation asc, name asc",
+		limit=1,
+	)
+	days = [first[0].custom_dispatch_date] if first else []
+	return days + [frappe.db.get_value("Sales Order", so_id, "custom_dispatch_date")]
+
+
 def _fetch_invoice_pdf(drive, s, so_id, invoice_no, folder_cache, ext=None, dispatch_date=None, set_on_order=True):
 	"""Find the invoice PDF (filename == invoice_no) and attach it to the Sales Order's
 	custom_invoice_pdf. Returns (file_url, error) with error set when the folder/PDF isn't found.
@@ -321,16 +339,25 @@ def _fetch_invoice_pdf(drive, s, so_id, invoice_no, folder_cache, ext=None, disp
 	# Invoices are filed by the month they were dispatched in, not the month the order
 	# was raised — an order taken in one month and dispatched in the next lives in the
 	# later folder.
-	dispatch_date = dispatch_date or frappe.db.get_value("Sales Order", so_id, "custom_dispatch_date")
-	month = _month_label(dispatch_date) if dispatch_date else None
-	if not month:
+	months = []
+	for day in ([dispatch_date] if dispatch_date else _part_one_days(so_id)):
+		month = _month_label(day) if day else None
+		if month and month not in months:
+			months.append(month)
+	if not months:
 		return None, "Sales Order has no dispatch date"
-	folder = _resolve_month_folder(drive, s.drive_root_folder_id, s.get("fy_label") or "", month, folder_cache)
-	if not folder:
-		return None, f"folder {s.get('fy_label') or ''}/{month} not found"
-	file_id = _find_file(drive, folder, invoice_no, ext)
+	file_id, err = None, None
+	for month in months:
+		folder = _resolve_month_folder(drive, s.drive_root_folder_id, s.get("fy_label") or "", month, folder_cache)
+		if not folder:
+			err = err or f"folder {s.get('fy_label') or ''}/{month} not found"
+			continue
+		file_id = _find_file(drive, folder, invoice_no, ext)
+		if file_id:
+			break
+		err = err or "PDF not found"
 	if not file_id:
-		return None, "PDF not found"
+		return None, err
 	if _file_size(drive, file_id) == 0:
 		return None, _(ZERO_KB_MESSAGE)
 	content = _download(drive, file_id)
@@ -426,8 +453,11 @@ def _run_resync_bulk(sales_orders):
 			results.append({"sales_order": so, "ok": ok, "message": r.get("message") or ""})
 		except Exception as e:
 			failed += 1
-			inv = (frappe.db.get_value("Sales Order", so, "custom_invoice_no") or "")
-			log_invoice_sync(so, inv, "Failed", str(e)[:500], sync_type="Resync")
+			from alpinos.partial_po_ref import parse
+
+			so_id = parse(so)[0]
+			inv = (frappe.db.get_value("Sales Order", so_id, "custom_invoice_no") or "")
+			log_invoice_sync(so_id, inv, "Failed", str(e)[:500], sync_type="Resync")
 			results.append({"sales_order": so, "ok": False, "message": str(e)[:200]})
 		# Each order is its own short transaction, so one failure cannot undo the batch and
 		# no row lock is held across the next order's Drive fetch.
@@ -455,7 +485,16 @@ def _resync_one(sales_order, s, drive, folder_cache):
 
 	Split out so a batch can build those once instead of once per order. The permission
 	check stays with the whitelisted callers; this is internal.
+
+	`sales_order` may be a Partial PO part's reference ("SOR-.../2"): that part's own
+	invoice is re-fetched instead, under its own Pick List's month, and the order keeps
+	its own number and PDF.
 	"""
+	from alpinos import partial_po_ref as PO
+
+	so_id, part = PO.parse(sales_order)
+	if part > 1 and so_id and frappe.db.exists("Sales Order", so_id):
+		return _resync_part(so_id, part, s, drive, folder_cache)
 	if not sales_order or not frappe.db.exists("Sales Order", sales_order):
 		frappe.throw(_("Sales Order not found."))
 
@@ -483,6 +522,43 @@ def _resync_one(sales_order, s, drive, folder_cache):
 		log_invoice_sync(sales_order, invoice_no, "Failed", err, sync_type="Resync")
 		return {"ok": False, "file_url": "", "message": _("Could not fetch invoice {0}: {1}").format(invoice_no, err)}
 	log_invoice_sync(sales_order, invoice_no, "Success", sync_type="Resync")
+	return {"ok": True, "file_url": file_url, "message": _("Invoice {0} re-synced.").format(invoice_no)}
+
+
+def _resync_part(so_id, part, s, drive, folder_cache):
+	"""Re-fetch a later Partial PO part's invoice PDF, replacing the copy attached for it."""
+	from alpinos import partial_po_ref as PO
+	from alpinos.alpinos_development.doctype.invoice_sync_log.invoice_sync_log import log_invoice_sync
+
+	ref = PO.reference(so_id, part)
+	pick_list = PO.pick_list_of(so_id, part)
+	if not pick_list:
+		frappe.throw(_("{0}: this Sales Order has no Partial PO part {1}.").format(ref, part))
+	pl = frappe.db.get_value("Pick List", pick_list, ["custom_invoice_no", "custom_dispatch_date"], as_dict=True)
+	order_invoice = frappe.db.get_value("Sales Order", so_id, "custom_invoice_no")
+	invoice_no = PO.part_invoice_no(pl.custom_invoice_no, order_invoice, False)
+	if not invoice_no:
+		frappe.throw(_("{0} has no Invoice No to resync.").format(ref))
+
+	ext = s.get("pdf_extension") or ".pdf"
+	for fname in frappe.db.sql_list(
+		"""
+		SELECT name FROM `tabFile`
+		WHERE attached_to_doctype = 'Sales Order' AND attached_to_name = %(so)s
+			AND (file_name = %(plain)s OR file_name = CONCAT(%(inv)s, RIGHT(content_hash, 6), %(ext)s))
+		""",
+		{"so": so_id, "plain": f"{invoice_no}{ext}", "inv": invoice_no, "ext": ext},
+	):
+		frappe.delete_doc("File", fname, ignore_permissions=True, force=True)
+
+	file_url, err = _fetch_invoice_pdf(
+		drive, s, so_id, invoice_no, folder_cache, ext, dispatch_date=pl.custom_dispatch_date, set_on_order=False
+	)
+	frappe.db.commit()
+	if err:
+		log_invoice_sync(so_id, invoice_no, "Failed", f"{ref} (Pick List {pick_list}): {err}", sync_type="Resync")
+		return {"ok": False, "file_url": "", "message": _("Could not fetch invoice {0}: {1}").format(invoice_no, err)}
+	log_invoice_sync(so_id, invoice_no, "Success", f"{ref} (Pick List {pick_list})", sync_type="Resync")
 	return {"ok": True, "file_url": file_url, "message": _("Invoice {0} re-synced.").format(invoice_no)}
 
 

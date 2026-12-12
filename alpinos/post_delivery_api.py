@@ -63,8 +63,12 @@ def get_post_delivery_queue(
 		params["customer_po"] = f"%{customer_po}%"
 	invoice_no = (invoice_no or "").strip()
 	if invoice_no:
-		conds.append("so.custom_invoice_no LIKE %(invoice_no)s")
-		params["invoice_no"] = f"%{invoice_no}%"
+		# The note's own invoice: a later part of an order dispatched in parts is found by its
+		# own number, not the order's (that one is Part 1's, SOR-2627-07969, 12 Dec 2026)
+		from alpinos.sales_order_invoices import delivery_notes_with_invoice
+
+		params["invoice_dns"] = tuple(delivery_notes_with_invoice(invoice_no)) or ("__no_match__",)
+		conds.append("dn.name IN %(invoice_dns)s")
 	# Changes(HP) #61: the LR / GR number was already fetched for the row but could not be
 	# searched on, which is the one number a transporter query actually starts from.
 	lr_no = (lr_no or "").strip()
@@ -128,6 +132,17 @@ def get_post_delivery_queue(
 	has_more = len(rows) > page_length
 	rows = rows[:page_length]
 
+	# A row is one Delivery Note, so it shows that note's part's invoice and PDF: Part 1 the
+	# order's, a later part its own (blank until it has one); an order not in parts as before.
+	from alpinos.sales_order_invoices import delivery_note_parts
+
+	parts = delivery_note_parts([r["delivery_note"] for r in rows])
+	for r in rows:
+		part = parts.get(r["delivery_note"])
+		if part:
+			r["invoice_no"] = part.invoice_no or ""
+			r["invoice_pdf"] = part.invoice_pdf or ""
+
 	# Changes(HP) #51: tell the page which orders carry more than one invoice, so the cell
 	# can say so before the user clicks rather than after.
 	from alpinos.sales_order_invoices import invoice_counts
@@ -162,18 +177,24 @@ def start_post_delivery(delivery_note):
 		],
 		as_dict=True,
 	) or {}
+	# This note's own invoice: a later part of an order dispatched in parts keeps its own
+	# number (blank until it has one), never the order's, which is Part 1's.
+	from alpinos.sales_order_invoices import delivery_note_parts
+
+	part = delivery_note_parts([delivery_note]).get(delivery_note)
 
 	pd = frappe.new_doc("Post Dispatch")
 	pd.sales_order = sales_order
 	pd.delivery_note = delivery_note
 	pd.customer = dn.customer
 	pd.channel = so.get("custom_channel") or ""
-	# #29: Customer PO No (offline po_no / e-com custom_po_number), Invoice No from the
-	# SO, and Total Invoice Value = this DN's grand total (with GST).
+	# #29: Customer PO No (offline po_no / e-com custom_po_number), Invoice No of this
+	# note's part (the SO's unless it is a later part), and Total Invoice Value = this DN's
+	# grand total (with GST).
 	# The e-com / modern-trade field wins over the standard one, the same order the queue's
 	# Customer's Purchase No. column and its filter read them in (Changes(HP) #48).
 	pd.customer_po_no = (so.get("custom_po_number") or so.get("po_no") or "")
-	pd.invoice_no = (so.get("custom_invoice_no") or "")
+	pd.invoice_no = (part.invoice_no if part else so.get("custom_invoice_no")) or ""
 	pd.total_invoice_value = flt(dn.get("grand_total") or dn.get("base_grand_total"))
 	pd.appointment_required = cint(so.get("custom_appointment_required"))
 	pd.grn_available = cint(so.get("custom_grn_available"))

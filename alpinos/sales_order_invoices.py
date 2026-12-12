@@ -52,43 +52,127 @@ def _parts_for(sales_order):
 
 
 def _part_invoices(sales_orders):
-	"""{sales order: {pick list: invoice no}} for the invoices recorded on the orders' parts.
+	"""{sales order: [part, ...]}: the parts of the orders that carry an invoice, part 1 first.
 
-	The Invoice Mapping upload puts a later part's invoice (SOR-.../2, /3) on that part's Pick
-	List, and part 1's on both the order and its Pick List (Changes(HP) #125). A part whose
-	Pick List has none may carry it on the Delivery Note raised from it: the same rule as the
-	Accounts Format Report's Invoice No per part (#63).
+	One rule for every screen (alpinos.partial_po_ref.parts_of_orders): part 1's invoice is the
+	one on its Pick List, else the order's own; a later part's is the one the Invoice Mapping
+	upload put on its Pick List (SOR-.../2, /3, Changes(HP) #125), else the one on a Delivery
+	Note raised from it (#63). A later part's Pick List that only copied the order's number
+	when it was made (fetch_from) has no invoice of its own yet: SOR-2627-07969/2 listed
+	Part 1's 13584 as "Part 2" and no Part 1 (12 Dec 2026).
 	"""
-	if not sales_orders:
+	from alpinos.partial_po_ref import parts_of_orders
+
+	names = [s for s in (sales_orders or []) if s]
+	if not names:
 		return {}
-	pls = frappe.db.sql(
-		"""
-		SELECT name, custom_sales_order_id AS so, custom_invoice_no AS inv
-		FROM `tabPick List`
-		WHERE custom_sales_order_id IN %(names)s AND docstatus = 1
-		""",
-		{"names": tuple(sales_orders)}, as_dict=True,
-	)
-	blank = [p.name for p in pls if not (p.inv or "").strip()]
-	from_dn = {}
-	if blank:
-		for r in frappe.db.sql(
-			"""
-			SELECT dni.against_pick_list AS pl, dn.custom_invoice_no AS inv
-			FROM `tabDelivery Note` dn
-			INNER JOIN `tabDelivery Note Item` dni ON dni.parent = dn.name
-			WHERE dni.against_pick_list IN %(pls)s AND dn.docstatus < 2
-				AND IFNULL(dn.custom_invoice_no, '') <> ''
-			ORDER BY dn.modified DESC
-			""",
-			{"pls": tuple(blank)}, as_dict=True,
-		):
-			from_dn.setdefault(r.pl, r.inv.strip())
 	out = {}
-	for p in pls:
-		inv = (p.inv or "").strip() or from_dn.get(p.name, "")
-		if inv:
-			out.setdefault(p.so, {})[p.name] = inv
+	for so, parts in parts_of_orders(names).items():
+		mine = [p for p in parts if p.invoice_no]
+		if mine:
+			out[so] = mine
+	return out
+
+
+# ── the part a Delivery Note is, for the lists that show one row per note ──────────────────
+
+
+def _notes(where, params):
+	"""Delivery Notes with their order and first Pick List (the row partial_po_ref reads)."""
+	return frappe.db.sql(
+		f"""
+		SELECT dn.name, dn.custom_sales_order_id AS so,
+			(SELECT dni.against_pick_list FROM `tabDelivery Note Item` dni
+			 WHERE dni.parent = dn.name AND IFNULL(dni.against_pick_list, '') <> ''
+			 ORDER BY dni.idx ASC LIMIT 1) AS pick_list
+		FROM `tabDelivery Note` dn
+		WHERE {where}
+		""",
+		params, as_dict=True,
+	)
+
+
+def _parts_of_notes(notes):
+	"""{delivery note: part} for rows of _notes.
+
+	In an order in parts (two or more submitted Pick Lists) a note is the part of its Pick List
+	(else part 1, as partial_po_ref.part_of_delivery_note): part 1 shows the order's invoice, a
+	later part only its own, blank until it has one. An order that is not in parts keeps the
+	order's own number and PDF, exactly as before.
+	"""
+	from alpinos.partial_po_ref import parts_of_orders
+
+	notes = [n for n in notes if n.get("so")]
+	if not notes:
+		return {}
+	by_order = parts_of_orders([n.so for n in notes])
+	whole = {}
+	single = [so for so, parts in by_order.items() if len(parts) <= 1]
+	if single:
+		whole = {
+			r.name: r for r in frappe.get_all(
+				"Sales Order", filters={"name": ["in", single]},
+				fields=["name", "custom_invoice_no", "custom_invoice_pdf"],
+			)
+		}
+	out = {}
+	for n in notes:
+		parts = by_order.get(n.so) or []
+		if not parts:
+			continue
+		if len(parts) == 1:
+			o = whole.get(n.so) or {}
+			out[n.name] = frappe._dict(parts[0], invoice_no=(o.get("custom_invoice_no") or ""),
+				invoice_pdf=(o.get("custom_invoice_pdf") or ""))
+			continue
+		out[n.name] = next((p for p in parts if n.pick_list and p.pick_list == n.pick_list), parts[0])
+	return out
+
+
+def delivery_note_parts(delivery_notes):
+	"""{delivery note: part}: the invoice number and PDF each note's row shows (_parts_of_notes)."""
+	names = [n for n in (delivery_notes or []) if n]
+	if not names:
+		return {}
+	return _parts_of_notes(_notes("dn.name IN %(names)s", {"names": tuple(names)}))
+
+
+def delivery_notes_with_invoice(invoice_no):
+	"""The Delivery Notes whose own invoice (as delivery_note_parts reads it) contains
+	`invoice_no`: the Invoice No filter of the Delivery Note and Post Dispatch lists.
+
+	A later part is found by its own number, never by the order's (that is Part 1's); a note
+	of an order that is not in parts is found by the order's number, as before.
+	"""
+	term = (invoice_no or "").strip()
+	if not term:
+		return []
+	like = f"%{term}%"
+	by_order = set(frappe.db.sql_list(
+		"SELECT name FROM `tabSales Order` WHERE custom_invoice_no LIKE %(like)s", {"like": like}))
+	candidates = set(by_order)
+	candidates.update(frappe.db.sql_list(
+		"""SELECT DISTINCT custom_sales_order_id FROM `tabPick List`
+		WHERE docstatus = 1 AND custom_invoice_no LIKE %(like)s""", {"like": like}))
+	candidates.update(frappe.db.sql_list(
+		"""SELECT DISTINCT custom_sales_order_id FROM `tabDelivery Note`
+		WHERE docstatus < 2 AND custom_invoice_no LIKE %(like)s""", {"like": like}))
+	candidates -= {None, ""}
+	if not candidates:
+		return []
+	in_parts = set(frappe.db.sql_list(
+		"""SELECT custom_sales_order_id FROM `tabPick List`
+		WHERE docstatus = 1 AND custom_sales_order_id IN %(sos)s
+		GROUP BY custom_sales_order_id HAVING COUNT(*) > 1""", {"sos": tuple(candidates)}))
+	whole = by_order - in_parts
+	if not (whole or in_parts):
+		return []
+	notes = _notes("dn.custom_sales_order_id IN %(sos)s", {"sos": tuple(whole | in_parts)})
+	out = [n.name for n in notes if n.so in whole]
+	needle = term.lower()
+	for dn, part in _parts_of_notes([n for n in notes if n.so in in_parts]).items():
+		if needle in (part.invoice_no or "").lower():
+			out.append(dn)
 	return out
 
 
@@ -153,20 +237,21 @@ def get_sales_order_invoices(sales_order):
 
 	seen = {i["invoice_no"] for i in invoices}
 	own = (so.custom_invoice_no or "").strip()
-	on_parts = _part_invoices([sales_order]).get(sales_order, {})
-	for pl, inv in sorted(on_parts.items(), key=lambda kv: parts.get(kv[0], 0)):
-		if inv in seen:
+	# each part's own invoice once, numbered as the Accounts Format Report numbers the parts
+	# (the order the Pick Lists were made); part 1's is the order's own
+	for p in _part_invoices([sales_order]).get(sales_order, []):
+		if p.invoice_no in seen:
 			continue
-		seen.add(inv)
-		part = parts.get(pl, 0) if len(parts) > 1 else 0
+		seen.add(p.invoice_no)
+		part = p.part_no if len(parts) > 1 else 0
 		invoices.append({
-			"invoice_no": inv,
+			"invoice_no": p.invoice_no,
 			"part_no": part,
 			"part_label": _("Part {0}").format(part) if part else "",
 			"invoice_date": "",
 			"invoice_amount": 0,
-			"pick_list": pl,
-			"invoice_pdf": (so.custom_invoice_pdf if inv == own else attached_invoice_pdf(sales_order, inv)) or "",
+			"pick_list": p.pick_list or "",
+			"invoice_pdf": p.invoice_pdf or "",
 		})
 
 	if own and own not in seen:
@@ -272,8 +357,9 @@ def invoice_counts(sales_orders):
 	if not names:
 		return {}
 
-	# The same numbers the popup lists, each once: the table rows, the invoices on the orders'
-	# Pick Lists (SOR-.../2, /3 from the Invoice Mapping upload) and each order's own invoice.
+	# The same numbers the popup lists, each once: the table rows, each part's own invoice
+	# (SOR-.../2, /3 from the Invoice Mapping upload; never a copy of the order's) and each
+	# order's own invoice.
 	numbers = {}
 	for r in frappe.db.sql(
 		"""
@@ -283,8 +369,8 @@ def invoice_counts(sales_orders):
 		{"names": tuple(names)}, as_dict=True,
 	):
 		numbers.setdefault(r.parent, set()).add((r.invoice_no or "").strip())
-	for so, by_part in _part_invoices(names).items():
-		numbers.setdefault(so, set()).update(by_part.values())
+	for so, parts in _part_invoices(names).items():
+		numbers.setdefault(so, set()).update(p.invoice_no for p in parts)
 	for r in frappe.db.sql(
 		"""
 		SELECT name, custom_invoice_no FROM `tabSales Order`

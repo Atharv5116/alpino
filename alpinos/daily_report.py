@@ -17,6 +17,11 @@ order is its own column (Part 1, Part 2). An order whose Pick List was cancelled
 itself not cancelled) keeps that column, in red, until a new Pick List is submitted for it;
 then the new one replaces it.
 
+For an order dispatched in parts (more than one submitted Pick List), "invoiced" is each
+part's own (alpinos.partial_po_ref): Part 1's invoice and PDF are the order's; a later part's
+invoice is on its own Pick List and its PDF is the file attached under that number. So Part 2
+shows only once ITS invoice is fetched, not as soon as Part 1's is.
+
 Customer Type filter: a parent type shows itself and all its child types; a child type only
 itself; blank shows every type.
 """
@@ -59,17 +64,17 @@ def _dispatches(from_date, to_date, type_names):
 	"""Pick List columns: (pick list, order, type, cancelled), oldest dispatch first."""
 	if not type_names:
 		return []
-	return frappe.db.sql(
+	rows = frappe.db.sql(
 		"""
 		SELECT pl.name AS pick_list, pl.docstatus, so.name AS sales_order, so.order_type AS customer_type,
 			pl.custom_actual_box, pl.custom_sample_box, pl.custom_sample_weight, pl.custom_total_box,
 			pl.custom_gross_weight, pl.custom_total_unit, COALESCE(NULLIF(pl.custom_po_no, ''), so.po_no) AS custom_po_no,
 			pl.custom_transporter, COALESCE(NULLIF(pl.custom_customer_name, ''), so.customer_name) AS custom_customer_name,
-			pl.custom_dispatch_date, pl.custom_party_code
+			pl.custom_dispatch_date, pl.custom_party_code,
+			(IFNULL(so.custom_invoice_no, '') <> '' AND IFNULL(so.custom_invoice_pdf, '') <> '') AS order_invoiced
 		FROM `tabPick List` pl
 		INNER JOIN `tabSales Order` so ON so.name = pl.custom_sales_order_id
 		WHERE so.docstatus = 1
-			AND IFNULL(so.custom_invoice_no, '') <> '' AND IFNULL(so.custom_invoice_pdf, '') <> ''
 			AND so.order_type IN %(types)s
 			AND pl.custom_dispatch_date BETWEEN %(from)s AND %(to)s
 			AND (
@@ -83,6 +88,37 @@ def _dispatches(from_date, to_date, type_names):
 		{"types": tuple(type_names), "from": getdate(from_date), "to": getdate(to_date)},
 		as_dict=True,
 	)
+	in_parts, fetched = _fetched_parts(rows)
+	return [
+		d for d in rows
+		if (d.pick_list in fetched if (cint(d.docstatus) == 1 and d.sales_order in in_parts) else cint(d.order_invoiced))
+	]
+
+
+def _fetched_parts(rows):
+	"""(orders among the rows with more than one submitted Pick List, the Pick Lists of those
+	orders whose own part has its invoice number and PDF fetched). Any other order is invoiced
+	by its own invoice number and PDF, as always."""
+	from alpinos.partial_po_ref import parts_of_orders
+
+	orders = sorted({d.sales_order for d in rows if cint(d.docstatus) == 1})
+	if not orders:
+		return set(), set()
+	in_parts = set(frappe.db.sql_list(
+		"""
+		SELECT custom_sales_order_id FROM `tabPick List`
+		WHERE docstatus = 1 AND custom_sales_order_id IN %(orders)s
+		GROUP BY custom_sales_order_id HAVING COUNT(*) > 1
+		""",
+		{"orders": tuple(orders)},
+	))
+	if not in_parts:
+		return in_parts, set()
+	fetched = {
+		p.pick_list for parts in parts_of_orders(in_parts).values()
+		for p in parts if p.pick_list and p.invoice_no and p.fetched
+	}
+	return in_parts, fetched
 
 
 def _quantities(pick_lists):

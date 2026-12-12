@@ -349,7 +349,7 @@ var InvoiceDownloadQueue = class {
 				if (r.exc || !r.message) return;
 				me._rows = r.message.rows || [];
 				me._rows_by_so = {};
-				me._rows.forEach((row) => { me._rows_by_so[row.sales_order] = row; });
+				me._rows.forEach((row) => { me._rows_by_so[me._key(row)] = row; });
 				me._total = cint(r.message.total);
 				// The server may have dropped a column this user may not see.
 				if (Array.isArray(r.message.columns) && r.message.columns.length) {
@@ -579,9 +579,9 @@ var InvoiceDownloadQueue = class {
 				const cls = key === 'undispatched' ? 'idq-und' : num ? 'idq-num' : '';
 				return `<td class="${cls}">${this.cell(key, d)}</td>`;
 			}).join('');
-			const ticked = this._picked.has(d.sales_order) ? 'checked' : '';
+			const ticked = this._picked.has(this._key(d)) ? 'checked' : '';
 			tb.append(
-				`<tr><td class="idq-check-col"><input type="checkbox" class="idq-row-select" data-so="${esc(d.sales_order)}" ${ticked}></td>` +
+				`<tr><td class="idq-check-col"><input type="checkbox" class="idq-row-select" data-so="${esc(this._key(d))}" ${ticked}></td>` +
 				`<td class="idq-dl-col">${this.download_cell(d)}</td>${cells}</tr>`
 			);
 		});
@@ -595,8 +595,9 @@ var InvoiceDownloadQueue = class {
 		// The Sales Order ID opens the Sales Order View screen. It is a normal link, so
 		// the user lands there under their own permissions; if they may not open it,
 		// that screen refuses them rather than this one pretending they can.
+		// A later part of an order dispatched in parts shows as SOR-.../2 and opens its order (so_name).
 		if (key === 'sales_order') {
-			return `<a href="/app/sales-order-entry-view/${encodeURIComponent(d.sales_order)}"><strong>${esc(d.sales_order)}</strong></a>`;
+			return `<a href="/app/sales-order-entry-view/${encodeURIComponent(d.so_name || d.sales_order)}"><strong>${esc(d.sales_order)}</strong></a>`;
 		}
 		if (key === 'undispatched') return this.undispatched_cell(d);
 		if (key === 'pick_list' && v) {
@@ -625,13 +626,14 @@ var InvoiceDownloadQueue = class {
 		if (!items.length) return '<span class="text-muted">&mdash;</span>';
 		const first = `${items[0].item_code} (${items[0].qty})`;
 		const more = items.length > 1 ? ` <span class="idq-und-more">+${items.length - 1}</span>` : '';
-		return `<a href="#" class="idq-und-link" data-so="${esc(d.sales_order)}" title="${esc(__('Show all undispatched items'))}">` +
+		return `<a href="#" class="idq-und-link" data-so="${esc(this._key(d))}" title="${esc(__('Show all undispatched items'))}">` +
 			`<span class="idq-und-text">${esc(first)}</span>${more}</a>`;
 	}
 
-	show_undispatched(so) {
+	show_undispatched(key) {
 		const esc = (s) => frappe.utils.escape_html(s == null ? '' : String(s));
-		const d = (this._rows_by_so || {})[so];
+		const d = (this._rows_by_so || {})[key];
+		const so = (d && d.sales_order) || key;
 		const items = (d && d.undispatched_items) || [];
 		const qty = (v) => esc(format_number(v, null, flt(v) % 1 ? 2 : 0));
 		const total = items.reduce((sum, i) => sum + flt(i.qty), 0);
@@ -662,13 +664,21 @@ var InvoiceDownloadQueue = class {
 		const esc = (s) => frappe.utils.escape_html(s == null ? '' : String(s));
 		const one = (part, text, on) => {
 			if (!on) return `<span class="text-muted idq-dl-off">${text}</span>`;
-			return `<a href="#" class="idq-dl" data-so="${esc(d.sales_order)}" data-parts="${part}">${text}</a>`;
+			return `<a href="#" class="idq-dl" data-so="${esc(this._key(d))}" data-parts="${part}">${text}</a>`;
 		};
 		return [
 			one('so', __('SO'), true),
 			one('pl', __('PL'), !!d.pick_list),
 			one('invoice', __('INV'), d.pdf_ready === 'Yes'),
 		].join('<span class="idq-dl-sep">&middot;</span>');
+	}
+
+	/**
+	 * What a row's ticks and downloads name: the order, or "<order>/<n>" for one part of an
+	 * order dispatched in parts, so the part's own invoice and Pick List come down.
+	 */
+	_key(d) {
+		return (d && (d.row_key || d.sales_order)) || '';
 	}
 
 	// ------------------------------------------------------------- events
