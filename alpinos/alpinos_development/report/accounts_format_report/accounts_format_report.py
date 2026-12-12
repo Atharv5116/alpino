@@ -389,7 +389,7 @@ def _submitted_parts(so_name):
 	"""The order's submitted Pick Lists, oldest dispatch first -- Part 1, Part 2, ..."""
 	return frappe.db.sql(
 		"""
-		SELECT name, custom_dispatch_date, custom_invoice_no
+		SELECT name, custom_dispatch_date, custom_invoice_no, creation
 		FROM `tabPick List`
 		WHERE custom_sales_order_id = %(so)s AND docstatus = 1
 		ORDER BY IFNULL(custom_dispatch_date, '9999-12-31') ASC, creation ASC
@@ -398,7 +398,7 @@ def _submitted_parts(so_name):
 	)
 
 
-def _part_invoice_no(part):
+def _part_invoice_no(part, order_invoice="", first=False):
 	"""The invoice for ONE part, or blank.
 
 	Changes(HP) #63: "Keep the Invoice No. blank for the partial Pick List unless an
@@ -406,7 +406,21 @@ def _part_invoice_no(part):
 	custom_invoice_no is deliberately not used as a fallback -- it is the number the
 	invoice-sync import stamped for the order as a whole, and showing it against every
 	part is exactly the bug: Part 2 would carry Part 1's invoice.
+
+	The order's number is Part 1's (the upload writes a plain SOR-... reference to the order),
+	so Part 1 falls back to it, and a later part never shows it: a Pick List or Delivery Note
+	made after the order was invoiced fetches the order's number when it is made (fetch_from),
+	which is not that part's invoice (SOR-2627-07969/2, 12 Dec 2026).
 	"""
+	own = _own_part_invoice_no(part)
+	order_invoice = (order_invoice or "").strip()
+	if first:
+		return own or order_invoice
+	return "" if own and own == order_invoice else own
+
+
+def _own_part_invoice_no(part):
+	"""The number recorded on the part's own Pick List, else on a Delivery Note made from it."""
 	if (part.get("custom_invoice_no") or "").strip():
 		return part["custom_invoice_no"].strip()
 	# A Delivery Note raised from this part may carry it instead.
@@ -422,6 +436,38 @@ def _part_invoice_no(part):
 		{"pl": part["name"]},
 	)
 	return (dn_invoice[0][0] or "").strip() if dn_invoice else ""
+
+
+def _orders_in_range(so_filters, date_range):
+	"""The orders dated in the range, and the orders with a submitted Pick List dated in it."""
+	order_by = "custom_dispatch_date asc, name asc"
+	if not date_range:
+		return frappe.get_all("Sales Order", filters=so_filters, pluck="name", order_by=order_by)
+	between = ["between", [date_range[0], date_range[1]]]
+	names = set(frappe.get_all("Sales Order", filters=dict(so_filters, custom_dispatch_date=between), pluck="name"))
+	by_part = {
+		s for s in frappe.get_all(
+			"Pick List", filters={"docstatus": 1, "custom_dispatch_date": between}, pluck="custom_sales_order_id"
+		) if s and s not in names
+	}
+	if by_part:
+		rest = [[k] + list(v) if isinstance(v, (list, tuple)) else [k, "=", v] for k, v in so_filters.items()]
+		names |= set(frappe.get_all("Sales Order", filters=rest + [["name", "in", list(by_part)]], pluck="name"))
+	if not names:
+		return []
+	return frappe.get_all("Sales Order", filters={"name": ["in", list(names)]}, pluck="name", order_by=order_by)
+
+
+def _part_invoice_fetched(so, invoice_no, first):
+	"""Is this part's invoice PDF already fetched? Part 1's is the order's own PDF; a later
+	part's is the PDF the sync attached to the order under that part's invoice number."""
+	if first:
+		return bool((so.get("custom_invoice_pdf") or "").strip())
+	if not invoice_no:
+		return False
+	from alpinos.sales_order_invoices import attached_invoice_pdf
+
+	return bool(attached_invoice_pdf(so.name, invoice_no))
 
 
 def _part_dispatch_date(part, so):
@@ -551,9 +597,13 @@ def _get_data(filters):
 	_only = (filters.get("only_invoice") or "").strip()
 	if _only and frappe.get_meta("Sales Order").has_field("custom_only_invoice"):
 		so_filters["custom_only_invoice"] = 1 if _only == "Yes" else ["!=", 1]
-	# Dispatch Date is the primary date filter (Order Date From/To removed).
+	# Dispatch Date is the primary date filter (Order Date From/To removed). Each row is dated
+	# by its own Pick List (_row_dispatch_date), so a part that went out on an earlier day
+	# still shows on that day after the order's date moved on for the rest (SOR-2627-07969).
+	date_range = None
 	if filters.get("from_date") and filters.get("to_date"):
-		so_filters["custom_dispatch_date"] = ["between", [filters.from_date, filters.to_date]]
+		date_range = (getdate(filters.from_date), getdate(filters.to_date))
+	show_all = cint(filters.get("show_all"))
 	if filters.get("customer"):
 		so_filters["customer"] = filters.customer
 	if filters.get("sales_order"):
@@ -570,7 +620,7 @@ def _get_data(filters):
 		else:
 			so_filters["customer"] = ["in", list(allowed_customers)]
 
-	so_names = frappe.get_all("Sales Order", filters=so_filters, pluck="name", order_by="custom_dispatch_date asc, name asc")
+	so_names = _orders_in_range(so_filters, date_range)
 
 	so_names = _channel_scoped(so_names)
 
@@ -631,12 +681,17 @@ def _get_data(filters):
 		so_names = [s for s in so_names if s in picked]
 
 	# Hide orders whose invoice PDF is already fetched, unless "Show All" is set.
-	if so_names and not cint(filters.get("show_all")):
+	# An order reported in numbered parts stays: its parts are checked one by one below, as the
+	# order's PDF is Part 1's invoice, not a later part's.
+	if so_names and not show_all:
 		pdf_rows = frappe.get_all(
 			"Sales Order", filters={"name": ["in", so_names]},
 			fields=["name", "custom_invoice_pdf"],
 		)
 		fetched = {r.name for r in pdf_rows if (r.get("custom_invoice_pdf") or "").strip()}
+		from alpinos.partial_po_ref import part_numbers as _numbered
+
+		fetched = {s for s in fetched if not _numbered(s)}
 		so_names = [s for s in so_names if s not in fetched]
 
 	item_cache, obm_cache, ct_channel_cache = {}, {}, {}
@@ -786,6 +841,7 @@ def _get_data(filters):
 		from alpinos.partial_po_ref import reference as _part_reference
 
 		_part_no = part_numbers(so.name) if len(_all_parts) > 1 else {}
+		_first_pl = (min(_all_parts, key=lambda p: (p.creation, p.name)).name) if _all_parts else None
 		header["_sales_order"] = so.name
 		_base_header = header
 		for _part in _parts:
@@ -799,12 +855,19 @@ def _get_data(filters):
 				frappe.db.get_value("Pick List", _row_pl, "custom_submitted_on")
 				if _row_pl and frappe.db.has_column("Pick List", "custom_submitted_on") else None
 			)
+			# the row's own day: its Pick List's dispatch date, else the order's
+			_row_part = _part or (_all_parts[0] if _all_parts else None)
+			_pd = _part_dispatch_date(_row_part, so) if _row_part else so.get("custom_dispatch_date")
+			if date_range and not (_pd and date_range[0] <= getdate(_pd) <= date_range[1]):
+				continue
+			header["dispatch_date"] = formatdate(_pd, "dd-MM-yyyy") if _pd else ""
 			if _part:
-				_pd = _part_dispatch_date(_part, so)
-				header["dispatch_date"] = formatdate(_pd, "dd-MM-yyyy") if _pd else ""
-				header["invoice_no"] = _part_invoice_no(_part)
+				_first = (_part_no.get(_part_name) == 1) if _part_no else (_part_name == _first_pl)
+				header["invoice_no"] = _part_invoice_no(_part, so.get("custom_invoice_no"), first=_first)
 				if _part_name in _part_no:
 					header["sales_order_id"] = _part_reference(so.name, _part_no[_part_name])
+				if not show_all and _part_no and _part_invoice_fetched(so, header["invoice_no"], _first):
+					continue
 			header.update(_pl_header(so.name, _part_name))
 			# Changes(HP) #122: the Buyer ID has no column of its own; it ends Terms of Delivery
 			header["terms_of_delivery"] = _with_buyer_id(header.get("terms_of_delivery"), so.get("custom_offline_buyer_master"))
