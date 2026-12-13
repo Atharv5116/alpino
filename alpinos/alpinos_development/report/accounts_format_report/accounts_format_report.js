@@ -74,11 +74,54 @@ frappe.query_reports["Accounts Format Report"] = {
 			fieldtype: "Check",
 			default: 0,
 		},
+		// Change & Cancellation spec 12.6: records changed after their last download
+		{
+			fieldname: "revised_only",
+			label: "Revised Orders – Re-download Required",
+			fieldtype: "Check",
+			default: 0,
+		},
 	],
 	onload: function (report) {
 		// The upload/download + PDF-fetch workflow lives on the "Invoice Sync" page.
 		report.page.add_inner_button(__("Invoice Sync Page"), function () {
 			frappe.set_route("invoice-sync");
 		});
+
+		// Change & Cancellation spec 12.8: before the Export dialog, say which records the file will
+		// leave out (a pending or unexecuted request on a downloaded record). The query report view
+		// is shared by every report, so other reports export as before.
+		if (!report.__afr_exclusions_hooked) {
+			report.__afr_exclusions_hooked = true;
+			const export_report = report.export_report;
+			report.export_report = function (...args) {
+				if (this.report_name !== "Accounts Format Report") return export_report.apply(this, args);
+				let filters;
+				try {
+					filters = this.get_filter_values(!this.prepared_report_name);
+				} catch (e) {
+					return;
+				}
+				// a prepared report exports its stored result: check those same rows
+				if (this.prepared_report_name) {
+					filters = Object.assign({}, filters, { prepared_report_name: this.prepared_report_name });
+				}
+				const go = () => export_report.apply(this, args);
+				const ns = window.alpinos && alpinos.order_requests_accounts;
+				frappe
+					.xcall("alpinos.order_requests.afr.get_export_exclusions", { filters }, "POST", {
+						freeze: true,
+						freeze_message: __("Checking records..."),
+					})
+					.then((r) => {
+						if (r && (r.excluded || []).length && ns && ns.show_export_exclusions) {
+							ns.show_export_exclusions(r, go, __("Continue Export"));
+						} else {
+							go();
+						}
+					})
+					.catch(go);
+			};
+		}
 	},
 };

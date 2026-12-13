@@ -18,7 +18,19 @@ frappe.pages["invoice-sync"].on_page_load = function (wrapper) {
 		default: frappe.datetime.get_today(),
 	});
 
-	const get_filters = () => ({ from_date: from_field.get_value(), to_date: to_field.get_value() });
+	// Change & Cancellation spec 12.6: records changed after their last download
+	const revised_field = page.add_field({
+		fieldname: "revised_only",
+		label: __("Revised Orders – Re-download Required"),
+		fieldtype: "Check",
+		default: 0,
+	});
+
+	const get_filters = () => ({
+		from_date: from_field.get_value(),
+		to_date: to_field.get_value(),
+		revised_only: revised_field.get_value() ? 1 : 0,
+	});
 
 	// Upload (primary, top): user uploads the filled Excel (SO Id + Invoice No).
 	page.set_primary_action(__("Upload Filled Excel"), () => {
@@ -50,9 +62,21 @@ frappe.pages["invoice-sync"].on_page_load = function (wrapper) {
 			return;
 		}
 		window.open(
-			`/api/method/alpinos.invoice_sync.download_report_excel?from_date=${encodeURIComponent(f.from_date)}&to_date=${encodeURIComponent(f.to_date)}`,
+			`/api/method/alpinos.invoice_sync.download_report_excel?from_date=${encodeURIComponent(f.from_date)}&to_date=${encodeURIComponent(f.to_date)}` +
+				(f.revised_only ? "&revised_only=1" : ""),
 			"_blank"
 		);
+		// Change & Cancellation spec 12.8: the file leaves out downloaded records with a pending or
+		// unexecuted request; say which ones (checked after the download opens, so it is not blocked)
+		frappe
+			.xcall("alpinos.order_requests.afr.get_export_exclusions", { filters: f })
+			.then((r) => {
+				const ns = window.alpinos && alpinos.order_requests_accounts;
+				if (!r || !(r.excluded || []).length || !ns || !ns.exclusions_html) return;
+				$result.html(`<div class="alert alert-warning">${ns.exclusions_html(r)}</div>`);
+				ns.show_export_exclusions(r);
+			})
+			.catch(() => {});
 	});
 	page.add_inner_button(__("Refresh"), () => load_table());
 
@@ -104,7 +128,13 @@ frappe.pages["invoice-sync"].on_page_load = function (wrapper) {
 
 	function render_table(columns, data) {
 		if (!data || !data.length) {
-			$table.html('<p class="text-muted">' + __("No Sales Orders for the selected dates.") + "</p>");
+			$table.html(
+				'<p class="text-muted">' +
+					(revised_field.get_value()
+						? __("No revised records for the selected dates.")
+						: __("No Sales Orders for the selected dates.")) +
+					"</p>"
+			);
 			return;
 		}
 		let h = '<table class="table table-bordered" style="font-size:11px;white-space:nowrap;"><thead><tr>';
@@ -125,5 +155,6 @@ frappe.pages["invoice-sync"].on_page_load = function (wrapper) {
 
 	from_field.$input.on("change", load_table);
 	to_field.$input.on("change", load_table);
+	revised_field.$input.on("change", load_table);
 	load_table();
 };

@@ -5,6 +5,9 @@
 // Three cards (Pending Invoice, Total Invoice, Only Invoice) that also filter the table, a
 // Dispatch Date range (today by default) and a Channel filter, and per-row and bulk Delink /
 // Resync. A cancelled Pick List is shown in red in the Download column until a new one exists.
+// Change & Cancellation spec 10.2: a fourth card counts the pending requests (same dates and
+// channel); clicking it switches to the requests view (alpinos.order_requests_accounts), whose
+// Back returns here.
 frappe.provide("alpinos.ofr_accounts");
 
 (function () {
@@ -40,6 +43,9 @@ frappe.provide("alpinos.ofr_accounts");
 			this.$c = $container;
 			this.card = "";
 			this.picked = new Set();
+			this.req_counts = null;
+			this.requests = null;
+			this.in_requests = false;
 			this.render_shell();
 			this.load();
 		}
@@ -47,7 +53,7 @@ frappe.provide("alpinos.ofr_accounts");
 		render_shell() {
 			add_style();
 			this.$c.html(`
-				<div class="ofr-acc">
+				<div class="ofr-acc"><div class="ofr-acc-main">
 					<div class="ofr-acc-filters">
 						<div class="f-from"></div><div class="f-to"></div><div class="f-channel"></div><div class="f-search"></div>
 					</div>
@@ -65,8 +71,9 @@ frappe.provide("alpinos.ofr_accounts");
 							<th>${__("Only Invoice")}</th><th>${__("Invoice")}</th><th>${__("Actions")}</th>
 						</tr></thead><tbody></tbody>
 					</table></div>
-				</div>`);
-			const mk = (sel, df) => frappe.ui.form.make_control({ df, parent: this.$c.find(sel), render_input: true });
+				</div><div class="ofr-acc-req" style="display:none;"></div></div>`);
+			this.$main = this.$c.find(".ofr-acc-main");
+			const mk = (sel, df) => frappe.ui.form.make_control({ df, parent: this.$main.find(sel), render_input: true });
 			this.f_from = mk(".f-from", { fieldtype: "Date", fieldname: "from", label: __("Dispatch Date From"), default: frappe.datetime.get_today() });
 			this.f_to = mk(".f-to", { fieldtype: "Date", fieldname: "to", label: __("Dispatch Date To"), default: frappe.datetime.get_today() });
 			this.f_channel = mk(".f-channel", { fieldtype: "Select", fieldname: "channel", label: __("Channel"), options: "\nE-com\nOffline" });
@@ -76,28 +83,29 @@ frappe.provide("alpinos.ofr_accounts");
 			[this.f_from, this.f_to, this.f_channel].forEach((f) => f.$input.on("change", () => this.reload()));
 			this.f_search.$input.on("input", frappe.utils.debounce(() => this.reload(), 400));
 
-			this.$c.on("click", ".ofr-acc-card", (e) => {
+			this.$main.on("click", ".ofr-acc-card", (e) => {
 				const key = $(e.currentTarget).data("card");
+				if (key === "requests") return this.open_requests();
 				this.card = this.card === key ? "" : key;
 				this.reload();
 			});
-			this.$c.on("change", ".ofr-acc-all", (e) => {
+			this.$main.on("change", ".ofr-acc-all", (e) => {
 				const on = $(e.target).prop("checked");
-				this.$c.find(".ofr-acc-pick").each((i, el) => {
+				this.$main.find(".ofr-acc-pick").each((i, el) => {
 					$(el).prop("checked", on);
 					on ? this.picked.add($(el).data("so")) : this.picked.delete($(el).data("so"));
 				});
 				this.show_picked();
 			});
-			this.$c.on("change", ".ofr-acc-pick", (e) => {
+			this.$main.on("change", ".ofr-acc-pick", (e) => {
 				const so = $(e.target).data("so");
 				$(e.target).prop("checked") ? this.picked.add(so) : this.picked.delete(so);
 				this.show_picked();
 			});
-			this.$c.on("click", ".ofr-acc-delink", (e) => this.delink([$(e.currentTarget).data("so")]));
-			this.$c.on("click", ".ofr-acc-resync", (e) => this.resync([$(e.currentTarget).data("so")]));
-			this.$c.find(".ofr-acc-delink-sel").on("click", () => this.delink(Array.from(this.picked)));
-			this.$c.find(".ofr-acc-resync-sel").on("click", () => this.resync(Array.from(this.picked)));
+			this.$main.on("click", ".ofr-acc-delink", (e) => this.delink([$(e.currentTarget).data("so")]));
+			this.$main.on("click", ".ofr-acc-resync", (e) => this.resync([$(e.currentTarget).data("so")]));
+			this.$main.find(".ofr-acc-delink-sel").on("click", () => this.delink(Array.from(this.picked)));
+			this.$main.find(".ofr-acc-resync-sel").on("click", () => this.resync(Array.from(this.picked)));
 		}
 
 		reload() {
@@ -106,6 +114,9 @@ frappe.provide("alpinos.ofr_accounts");
 		}
 
 		load() {
+			// the page's Refresh reloads whichever view is open
+			if (this.in_requests && this.requests) return this.requests.load();
+			this.load_request_counts();
 			frappe
 				.xcall("alpinos.ofr_accounts.get_accounts_view", {
 					dispatch_from: this.f_from.get_value() || frappe.datetime.get_today(),
@@ -121,21 +132,73 @@ frappe.provide("alpinos.ofr_accounts");
 				});
 		}
 
+		/** Change & Cancellation spec 10.2: dates and channel of this view, for the requests. */
+		request_filters() {
+			const from = this.f_from.get_value() || frappe.datetime.get_today();
+			return { dispatch_from: from, dispatch_to: this.f_to.get_value() || from, channel: this.f_channel.get_value() || "" };
+		}
+
+		load_request_counts() {
+			const ns = window.alpinos && alpinos.order_requests_accounts;
+			if (!ns || !ns.card_html) return;
+			const seq = (this._req_seq = (this._req_seq || 0) + 1);
+			frappe
+				.xcall("alpinos.order_requests.api.get_request_counts", { filters: this.request_filters() })
+				.then((c) => {
+					if (seq !== this._req_seq) return;
+					this.req_counts = c || null;
+					const $card = this.$main.find('.ofr-acc-card[data-card="requests"]');
+					if ($card.length) $card.replaceWith(ns.card_html(this.req_counts));
+				})
+				.catch(() => {});
+		}
+
+		open_requests() {
+			const ns = window.alpinos && alpinos.order_requests_accounts;
+			if (!ns || !ns.mount) return;
+			this.in_requests = true;
+			this.$main.hide();
+			const $req = this.$c.find(".ofr-acc-req").show();
+			if (!this.requests) {
+				this.requests = ns.mount(this.page, $req, {
+					filters: this.request_filters(),
+					on_back: (f) => this.close_requests(f),
+				});
+			} else {
+				this.requests.set_filters(this.request_filters());
+			}
+		}
+
+		/** Back from the requests view: keep the dates and channel used there. */
+		close_requests(f) {
+			this.in_requests = false;
+			this.$c.find(".ofr-acc-req").hide();
+			this.$main.show();
+			if (f) {
+				if (f.dispatch_from) this.f_from.set_input(f.dispatch_from);
+				if (f.dispatch_to) this.f_to.set_input(f.dispatch_to);
+				this.f_channel.set_input(f.channel === "E-Com" ? "E-com" : f.channel || "");
+			}
+			this.reload();
+		}
+
 		render_cards(c) {
 			const card = (key, label, icon) => `
 				<div class="ofr-acc-card ${key} ${this.card === key ? "active" : ""}" data-card="${key}" title="${__("Click to show only these")}">
 					<div class="ofr-acc-icon">${frappe.utils.icon(icon, "md")}</div>
 					<div><div class="ofr-acc-num">${cint(c[key])}</div><div class="ofr-acc-label">${label}</div></div>
 				</div>`;
-			this.$c.find(".ofr-acc-cards").html(
+			const ns = window.alpinos && alpinos.order_requests_accounts;
+			this.$main.find(".ofr-acc-cards").html(
 				card("pending", __("Pending Invoice"), "clock") +
 				card("total", __("Total Invoice (fetched and linked)"), "check") +
-				card("only_invoice", __("Only Invoice orders"), "file")
+				card("only_invoice", __("Only Invoice orders"), "file") +
+				(ns && ns.card_html ? ns.card_html(this.req_counts) : "")
 			);
 		}
 
 		render_rows(rows) {
-			const $tb = this.$c.find(".ofr-acc-table tbody").empty();
+			const $tb = this.$main.find(".ofr-acc-table tbody").empty();
 			if (!rows.length) {
 				$tb.append(`<tr><td colspan="10" class="text-muted text-center">${__("No orders for these filters")}</td></tr>`);
 				this.show_picked();
@@ -166,7 +229,7 @@ frappe.provide("alpinos.ofr_accounts");
 		}
 
 		show_picked() {
-			this.$c.find(".ofr-acc-picked").text(this.picked.size ? __("{0} selected", [this.picked.size]) : "");
+			this.$main.find(".ofr-acc-picked").text(this.picked.size ? __("{0} selected", [this.picked.size]) : "");
 		}
 
 		delink(names) {
