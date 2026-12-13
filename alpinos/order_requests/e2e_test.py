@@ -395,6 +395,19 @@ def _run():
 		_assert(RS.blocked("download", "Sales Order", A.so) is None, "SO download blocked by a Pick List request")
 	check("4.1 Request Pending: Pick List / DN downloads blocked, other records untouched", pending_stage)
 
+	def list_rows_marked():
+		from alpinos.alpinos_development.page.pick_list_entry.pick_list_entry import get_pick_list_entry_list
+		from alpinos.sales_order_api import get_sales_order_entry_list
+
+		pl_rows = as_(F.wh, get_pick_list_entry_list, sales_order=A.so)["data"]
+		mark = {r["name"]: r.get("downloads_blocked") for r in pl_rows}
+		_assert(mark.get(A.pl) is True, ("PL row not marked", mark))
+		so_rows = as_(F.ecom, get_sales_order_entry_list, search=A.so, page_length=50)
+		so_rows = so_rows.get("data") if isinstance(so_rows, dict) else so_rows
+		row = next((r for r in so_rows or [] if r.get("name") == A.so), None)
+		_assert(row is not None and row.get("downloads_blocked") is False, ("SO row", row))
+	check("4.1b List pages mark only the rows whose downloads are blocked (9.4)", list_rows_marked)
+
 	def print_blocked():
 		from alpinos.order_requests import guards
 
