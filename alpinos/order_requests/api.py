@@ -230,6 +230,9 @@ def get_request_context(doctype, name):
 	ev = RS.evaluate(doctype, name)
 	elig = _eligibility(doctype, name, CHANGE)
 	elig_cancel = _eligibility(doctype, name, CANCELLATION)
+	cancel_options, cancel_blocked = _open_cancellation_options(doctype, name, elig_cancel) if elig_cancel.ok else ([], None)
+	if cancel_blocked:
+		elig_cancel = frappe._dict(elig_cancel, ok=False, message=cancel_blocked)
 	allowed = bool(so) and can_raise(doctype, so)
 	pending = [_request_summary(n) for n in ev.requests]
 	# the latest rejection raised from this document (spec 3.7: shown where it came from)
@@ -252,7 +255,7 @@ def get_request_context(doctype, name):
 		"cancellation": {
 			"eligible": elig_cancel.ok,
 			"message": "" if elig_cancel.ok else elig_cancel.message,
-			"options": C.options(doctype, name) if elig_cancel.ok else [],
+			"options": cancel_options if elig_cancel.ok else [],
 		},
 		"pending": pending,
 		"rejected": [_request_summary(n) for n in rejected],
@@ -272,7 +275,13 @@ def preview_change(doctype, name, proposed):
 	elig = _eligibility(doctype, name, CHANGE)
 	if not elig.ok:
 		return {"ok": False, "message": elig.message}
-	return CH.preview(doctype, name, proposed)
+	out = CH.preview(doctype, name, proposed)
+	if out.get("ok"):
+		keys = {d.get("conflict_key") for d in out.get("details") or [] if d.get("conflict_key")}
+		msg = _conflict(elig.so, CHANGE, keys, (doctype == SO, {elig.pl} if elig.pl else set()), doctype, name)
+		if msg:
+			return {"ok": False, "message": msg}
+	return out
 
 
 def _linked_rows(so, docs):
@@ -384,14 +393,50 @@ def submit_change_request(doctype, name, proposed, reason=None, remarks=None, fu
 	return _finish_new(req)
 
 
+def _cancel_reach(elig, sc, scope):
+	"""(order level, Pick Lists) a cancellation scope reaches, for the conflict rules (spec 3.8)."""
+	order_level = scope == C.SCOPE_ORDER
+	pls = {d["document_id"] for d in sc.documents if d["document_type"] == PL}
+	for d in sc.documents:
+		if d["document_type"] == DN:
+			p = R.pick_list_of_delivery_note(d["document_id"])
+			if p:
+				pls.add(p)
+	if not order_level and not pls and elig.pl:
+		pls.add(elig.pl)
+	return order_level, pls
+
+
+def _open_cancellation_options(doctype, name, elig):
+	"""(options, message): the cancellation scopes no unresolved request blocks; when every
+	scope is blocked the message says why, at the moment the request type is chosen (spec 3.3
+	step 1, 3.8)."""
+	options, first = [], None
+	for o in C.options(doctype, name):
+		try:
+			sc = C.build(doctype, name, o.get("key"))
+		except C.Invalid:
+			options.append(o)
+			continue
+		msg = _conflict(elig.so, CANCELLATION, set(), _cancel_reach(elig, sc, o.get("key")), doctype, name)
+		if msg:
+			first = first or msg
+		else:
+			options.append(o)
+	return options, (None if options else first)
+
+
 @frappe.whitelist()
 def get_cancellation_options(doctype, name):
 	_assert_read(doctype, name)
 	elig = _eligibility(doctype, name, CANCELLATION)
 	if not elig.ok:
 		return {"ok": False, "message": elig.message, "options": []}
-	return {"ok": True, "options": C.options(doctype, name),
-		"question": C.DN_SCOPE_QUESTION if doctype == DN and len(C.options(doctype, name)) > 1 else None}
+	options, blocked = _open_cancellation_options(doctype, name, elig)
+	if blocked:
+		return {"ok": False, "message": blocked, "options": []}
+	return {"ok": True, "options": options,
+		"question": C.DN_SCOPE_QUESTION if doctype == DN and len(options) > 1 else None}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -411,15 +456,7 @@ def submit_cancellation_request(doctype, name, scope, reason=None, remarks=None,
 		sc = C.build(doctype, name, scope)
 	except C.Invalid as e:
 		frappe.throw(str(e), title=_("Cancellation Request"))
-	order_level = scope == C.SCOPE_ORDER
-	pls = {d["document_id"] for d in sc.documents if d["document_type"] == PL}
-	for d in sc.documents:
-		if d["document_type"] == DN:
-			p = R.pick_list_of_delivery_note(d["document_id"])
-			if p:
-				pls.add(p)
-	if not order_level and not pls and elig.pl:
-		pls.add(elig.pl)
+	order_level, pls = _cancel_reach(elig, sc, scope)
 	msg = _conflict(elig.so, CANCELLATION, set(), (order_level, pls), doctype, name)
 	if msg:
 		frappe.throw(msg, title=_("Cancellation Request"))

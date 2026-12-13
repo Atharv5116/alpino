@@ -348,6 +348,27 @@ def _run():
 		_assert(frappe.db.get_value("Pick List", A.pl, "custom_transporter") != "Blue Dart", "value applied before approval")
 	check("3.8 Change Request raised: OCR id, Pending, details, Accounts notified, value unchanged", raise_transporter)
 
+	def delivered_at_commit():
+		# the bot messages are saved with the request when it commits (not after), and the bot
+		# opens its DM channel itself: the Warehouse requester has no Raven rights (spec 15.8)
+		acc = frappe.get_doc("User", F.acc)
+		if not any(r.role == "Raven User" for r in acc.roles):
+			acc.append("roles", {"role": "Raven User"})
+			acc.flags.ignore_permissions = True
+			acc.save()
+		_assert(frappe.db.exists("Raven User", {"user": F.acc}), "no Raven User for the Accounts test user")
+		_assert(not frappe.db.exists("Raven Message", {"link_document": F.r1}), "sent before the commit")
+		as_(F.wh, frappe.db.before_commit.run)
+		got = frappe.db.sql(
+			"""SELECT c.channel_name FROM `tabRaven Message` m JOIN `tabRaven Channel` c ON c.name = m.channel_id
+			WHERE m.link_document = %s""", F.r1, pluck=True)
+		ru = frappe.db.get_value("Raven User", {"user": F.acc}, ["name", "type", "enabled"], as_dict=True)
+		errs = frappe.get_all("Error Log", {"method": "Order Request Bot: notification not delivered", "error": ("like", f"%{F.acc}%")},
+			pluck="error", order_by="creation desc", limit=1)
+		_assert(any(ru.name in (n or "") for n in got), ("no bot message to Accounts", ru, [e[-600:] for e in errs]))
+		_assert(not frappe.local.message_log, ("a delivery problem was shown to the requester", frappe.local.message_log))
+	check("3.8b Bot messages are saved when the request commits, even for a requester without Raven rights", delivered_at_commit)
+
 	def same_token():
 		out = as_(F.wh, api.submit_change_request, "Pick List", A.pl, {"header": {"custom_transporter": "Blue Dart"}},
 			"Wrong transporter", "again", client_token=f"tok-{F.tag}-1")

@@ -110,23 +110,60 @@ def queue(users, html, req=None, event=""):
 	)
 	req_name = req.name if req else None
 
+	def _fail(u, reason):
+		frappe.log_error(
+			title="Order Request Bot: notification not delivered",
+			message=f"Request: {req_name}\nRecipient: {u}\nAt: {frappe.utils.now()}\nReason: {reason}\n\n{frappe.get_traceback()}",
+		)
+
 	def _send():
-		bot = _bot()
-		for u in todo:
-			try:
+		# Runs just before the transaction commits, so the messages are saved with the
+		# request (and dropped with it when the action rolls back). The bot opens its own DM
+		# channel, whoever acted; a failed delivery is logged, never shown to the person acting
+		# and never stops the action (spec 15.8, 15.9).
+		flags = frappe.flags
+		keep = (flags.ignore_permissions, flags.mute_messages)
+		flags.ignore_permissions, flags.mute_messages = True, True
+		try:
+			bot = _bot()
+			for u in todo:
 				if not bot:
-					raise Exception("Raven or the Order Request Bot is not available")
-				bot.send_direct_message(u, text=html, link_doctype=REQUEST if req_name else None, link_document=req_name)
-			except Exception as e:
-				frappe.log_error(
-					title="Order Request Bot: notification not delivered",
-					message=f"Request: {req_name}\nRecipient: {u}\nAt: {frappe.utils.now()}\nReason: {e}\n\n{frappe.get_traceback()}",
-				)
+					_fail(u, "Raven or the Order Request Bot is not available")
+					continue
+				if not frappe.db.exists("Raven User", {"user": u}):
+					_fail(u, f"{u} is not a Raven User")
+					continue
+				frappe.db.savepoint("ocr_notify")
+				try:
+					_open_dm_channel(bot, u)
+					bot.send_direct_message(u, text=html, link_doctype=REQUEST if req_name else None, link_document=req_name)
+				except Exception as e:
+					frappe.db.rollback(save_point="ocr_notify")
+					_fail(u, e)
+		except Exception as e:
+			_fail(",".join(todo), e)
+		finally:
+			flags.ignore_permissions, flags.mute_messages = keep
 
 	if frappe.flags.get("order_request_send_now"):
 		_send()
 	else:
-		frappe.db.after_commit.add(_send)
+		frappe.db.before_commit.add(_send)
+
+
+def _open_dm_channel(bot, user):
+	"""Open the bot's DM channel with `user` when there is none yet. Raven's own
+	create_direct_message_channel inserts it as the person acting, who often has no Raven
+	Channel rights; the bot's message itself is already inserted with ignore_permissions."""
+	if bot.get_dm_channel_id(user):
+		return
+	from raven.utils import get_raven_user
+
+	other = get_raven_user(user)
+	pair = (bot.raven_user, other) if bot.raven_user > other else (other, bot.raven_user)
+	channel = frappe.get_doc({"doctype": "Raven Channel", "channel_name": " _ ".join(pair), "is_direct_message": 1})
+	channel.flags.is_created_by_bot = True
+	channel.insert(ignore_permissions=True)
 
 
 def _requester(req):
