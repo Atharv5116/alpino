@@ -82,6 +82,9 @@ app_include_js = [
 	_asset("js/alpinos_view_only.js"),
 	# Changes(HP) #106: the Order Fulfilment Report's Accounts View.
 	_asset("js/ofr_accounts_view.js"),
+	# SO / PL / DN Change & Cancellation Requests: banner, Raise Request, Change Logs, Accounts view
+	_asset("js/order_requests.js"),
+	_asset("js/order_requests_accounts.js"),
 	_asset("js/sales_order_hub_desk_v3.js"),
 	# Changes(HP) #39: Item colour / sequence on configured reports and pages (replaces
 	# the hard-coded item_row_colors.js; its reports became a default configuration).
@@ -431,6 +434,8 @@ after_migrate = [
 	"alpinos.core_customizations.keep_v15_hidden_empty_fields",
 	"alpinos.core_customizations.keep_v15_silent_notifications",
 	"alpinos.core_customizations.keep_v15_optional_expense_payable",
+	# SO / PL / DN Change & Cancellation: AFR download fields and the Order Request Bot.
+	"alpinos.order_requests.setup.after_migrate",
 	# Last: permissions seeded by an earlier migrate go back to what Role Permissions Manager
 	# had; only rows seen for the first time keep what the matrices above wrote.
 	"alpinos.company_scope.perm_seed.finish",
@@ -494,6 +499,8 @@ permission_query_conditions = {
 	"Salary Slip": "alpinos.salary_visibility.salary_slip_query_conditions",
 	# Goods Return: a Coordinator sees the requests of their channels, an Executive all.
 	"Goods Return Request": "alpinos.goods_return.access.query_conditions",
+	# Change & Cancellation requests: the channels the user may see (spec Section 2).
+	"Order Change and Cancellation Request": "alpinos.order_requests.access.request_query_conditions",
 	# Company-wise access: rows of the companies the user may see (alpinos.company_scope).
 	"*": "alpinos.company_scope.permissions.query_conditions",
 }
@@ -518,6 +525,7 @@ has_permission = {
 		"alpinos.buyer_assignment_visibility.delivery_note_has_permission",
 	],
 	"Salary Slip": "alpinos.salary_visibility.salary_slip_has_permission",
+	"Order Change and Cancellation Request": "alpinos.order_requests.access.request_has_permission",
 	"Goods Return Request": "alpinos.goods_return.access.has_permission",
 	# Company-wise access: the user's roles in the document's company decide (deny-only).
 	"*": "alpinos.company_scope.permissions.has_permission",
@@ -536,6 +544,11 @@ override_whitelisted_methods = {
 	"frappe.client.get_value": "alpinos.user_settings_compat.get_value",
 	# Changes(HP) #110: the Accounts Format Report's own Export is logged per row.
 	"frappe.desk.query_report.export_query": "alpinos.afr_export.export_query",
+	# SO / PL / DN Change & Cancellation spec 9.5: a masked invoice number stays masked in the
+	# standard list / report view and its Export
+	"frappe.desk.reportview.get": "alpinos.order_requests.desk_mask.get",
+	"frappe.desk.reportview.get_list": "alpinos.order_requests.desk_mask.get_list",
+	"frappe.desk.reportview.export_query": "alpinos.order_requests.desk_mask.export_query",
 	# Tolerate broken/unreachable images so one bad item image doesn't fail the
 	# whole PDF ("PDF generation failed because of broken image links").
 	"frappe.utils.print_format.download_pdf": "alpinos.pdf_tolerant.download_pdf",
@@ -577,6 +590,8 @@ override_doctype_class = {
 	"Shift Request": "alpinos.overrides.shift_request_override.CustomShiftRequest",
 	"User": "alpinos.overrides.user_override.CustomUser",
 	"Delivery Note": "alpinos.overrides.delivery_note_override.CustomDeliveryNote",
+	# Change & Cancellation spec 9.4/9.5: an invoice PDF under a pending request is not served.
+	"File": "alpinos.order_requests.guards.GuardedFile",
 }
 
 # Document Events
@@ -587,6 +602,11 @@ override_doctype_class = {
 naming_series_variables = {"FYS": "alpinos.purchase.naming.parse_fys"}
 
 doc_events = {
+	# SO / PL / DN Change & Cancellation spec 9.5: Post Dispatch shows a copy of the invoice number
+	"Post Dispatch": {
+		"onload": "alpinos.order_requests.guards.post_dispatch_onload",
+		"validate": "alpinos.order_requests.guards.post_dispatch_validate",
+	},
 	# Raven search: Frappe's index update stops before Raven's index, so Raven Messages are
 	# indexed here while that is so (alpinos/raven_search_sync.py).
 	"Raven Message": {
@@ -854,8 +874,17 @@ doc_events = {
 			# Batch / MRP for every row, the Sales Order line's MRP first.
 			"alpinos.mrp_batch_hooks.pick_list_before_validate",
 		],
-		"before_update_after_submit": "alpinos.pick_list_hooks.before_update_after_submit_pick_list",
+		"before_update_after_submit": [
+			"alpinos.pick_list_hooks.before_update_after_submit_pick_list",
+			# Change & Cancellation spec 9.3: restricted fields need an approved request once locked
+			"alpinos.order_requests.guards.pick_list_before_update_after_submit",
+		],
+		"before_submit": "alpinos.order_requests.guards.pick_list_before_submit",
+		"before_cancel": "alpinos.order_requests.guards.before_cancel",
+		"onload": "alpinos.order_requests.guards.onload",
+		"before_print": "alpinos.order_requests.guards.before_print",
 		"validate": [
+			"alpinos.order_requests.guards.pick_list_validate",
 			"alpinos.pick_list_hooks.validate_pick_list",
 			"alpinos.expiry_validation.validate_expiry_on_pick_list",
 			"alpinos.qty_flow.pick_list_qty_remarks",
@@ -890,6 +919,7 @@ doc_events = {
 			"alpinos.workflow_engine.pick_list_on_cancel",
 			"alpinos.stock_reservation.release_for_cancelled_pick_list",
 			"alpinos.so_invoice_value.refresh_from_pick_list",
+			"alpinos.order_requests.guards.on_cancel",
 		],
 	},
 	"Delivery Note": {
@@ -898,6 +928,8 @@ doc_events = {
 			"alpinos.mrp_batch_hooks.delivery_note_before_validate",
 		],
 		"validate": [
+			# Change & Cancellation spec 9.3, 9.6: restricted fields, LR / batch, DN creation
+			"alpinos.order_requests.guards.delivery_note_validate",
 			# Changes(HP) #108: no Delivery Note for an Only Invoice order
 			"alpinos.only_invoice.delivery_note_validate",
 			"alpinos.lr_number.normalise_delivery_note_lr",
@@ -911,6 +943,12 @@ doc_events = {
 			"alpinos.production.phase4_hooks.delivery_note_validate",
 		],
 		"after_insert": "alpinos.workflow_engine.delivery_note_after_insert",
+		"before_submit": "alpinos.order_requests.guards.delivery_note_before_submit",
+		"before_update_after_submit": "alpinos.order_requests.guards.delivery_note_before_update_after_submit",
+		"before_cancel": "alpinos.order_requests.guards.before_cancel",
+		"on_trash": "alpinos.order_requests.guards.delivery_note_on_trash",
+		"onload": "alpinos.order_requests.guards.onload",
+		"before_print": "alpinos.order_requests.guards.before_print",
 		"on_submit": [
 			"alpinos.workflow_engine.delivery_note_on_submit",
 			"alpinos.stock_reservation.release_leftover_after_delivery_note",
@@ -930,6 +968,7 @@ doc_events = {
 		"on_cancel": [
 			"alpinos.workflow_engine.delivery_note_on_cancel",
 			"alpinos.so_invoice_value.refresh_from_delivery_note",
+			"alpinos.order_requests.guards.on_cancel",
 		],
 	},
 	"Batch": {
@@ -996,7 +1035,11 @@ doc_events = {
 		"before_update_after_submit": "alpinos.production.bom_rules.apply_default_rule_after_submit",
 	},
 	"File": {
-		"after_insert": "alpinos.product_sale_files.make_product_sale_file_public",
+		"after_insert": [
+			"alpinos.product_sale_files.make_product_sale_file_public",
+			# an invoice PDF attached again ends Invoice Linking Pending (spec 11.6)
+			"alpinos.order_requests.invoices.file_after_insert",
+		],
 		# Offline Sales, Section 5, 19: a Quotation payment proof is never deleted by a business user.
 		"on_trash": "alpinos.offline_sales.quotation_payments.protect_proof_file",
 	},
@@ -1046,15 +1089,24 @@ doc_events = {
 			# doc Section 7: "Fulfillment Handoff" in the order's trail
 			"alpinos.offline_sales.so_handoff.on_submit",
 		],
-		"before_cancel": "alpinos.workflow_engine.sales_order_before_cancel",
+		"before_cancel": [
+			"alpinos.workflow_engine.sales_order_before_cancel",
+			"alpinos.order_requests.guards.before_cancel",
+		],
+		"onload": "alpinos.order_requests.guards.onload",
+		"before_print": "alpinos.order_requests.guards.before_print",
 		"on_cancel": [
+			"alpinos.order_requests.guards.on_cancel",
 			"alpinos.workflow_engine.sales_order_on_cancel",
 			# the order's Quotation is back to Finalized for a replacement (doc Section 6)
 			"alpinos.offline_sales.so_handoff.on_cancel",
 			# Changes(HP) #127: a cancelled order gives its Customer's Purchase Order up
 			"alpinos.so_po_guard.on_cancel",
 		],
-		"before_update_after_submit": "alpinos.ecom_sales_order_api.validate_po_expiry_terminal_lock",
+		"before_update_after_submit": [
+			"alpinos.ecom_sales_order_api.validate_po_expiry_terminal_lock",
+			"alpinos.order_requests.guards.sales_order_before_update_after_submit",
+		],
 	},
 	"Employee Onboarding": {
 		"before_validate": [
@@ -1165,6 +1217,10 @@ scheduler_events = {
 		"alpinos.order_bundle_job.cleanup"
 	],
 	"cron": {
+		# Change & Cancellation spec 11.6: records whose invoice is linked again leave Invoice Linking Pending.
+		"*/15 * * * *": [
+			"alpinos.order_requests.invoices.scheduled_sweep"
+		],
 		"*/5 * * * *": [
 			"alpinos.essl_sync.sync_essl_logs",
 			"alpinos.purchase.notifications.run_qc_sla_escalation"

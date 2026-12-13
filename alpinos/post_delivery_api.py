@@ -69,6 +69,12 @@ def get_post_delivery_queue(
 	if invoice_no:
 		conds.append("so.custom_invoice_no LIKE %(invoice_no)s")
 		params["invoice_no"] = f"%{invoice_no}%"
+		# Change & Cancellation spec 9.5: a masked invoice number is not found by searching for it
+		from alpinos.order_requests.restrictions import unmasked_orders_sql
+
+		hide = unmasked_orders_sql("so")
+		if hide:
+			conds.append(hide)
 	# Changes(HP) #61: the LR / GR number was already fetched for the row but could not be
 	# searched on, which is the one number a transporter query actually starts from.
 	lr_no = (lr_no or "").strip()
@@ -139,6 +145,19 @@ def get_post_delivery_queue(
 	counts = invoice_counts([r["sales_order"] for r in rows if r.get("sales_order")])
 	for r in rows:
 		r["invoice_count"] = counts.get(r.get("sales_order"), 1 if r.get("invoice_no") else 0)
+
+	# SO / PL / DN Change & Cancellation spec 9.5: an invoice under a pending request is masked
+	# (and its PDF withheld) for a non-Accounts user
+	from alpinos.order_requests.restrictions import _touched_orders, mask_rows
+	from alpinos.order_requests.records import pick_list_of_delivery_note
+
+	touched = _touched_orders(r.get("sales_order") for r in rows)
+	for r in rows:
+		if r.get("sales_order") in touched:
+			r["_pick_list"] = pick_list_of_delivery_note(r["delivery_note"])
+	mask_rows(rows, so_key="sales_order", pl_key="_pick_list", no_fields=("invoice_no",), pdf_fields=("invoice_pdf",))
+	for r in rows:
+		r.pop("_pick_list", None)
 
 	return {"data": rows, "has_more": int(has_more), "start": start, "page_length": page_length}
 

@@ -64,10 +64,12 @@ def get_delivery_note_data(name):
 		"owner_full_name": frappe.utils.get_fullname(dn.owner),
 		"posting_date": formatdate(str(dn.posting_date)) if dn.posting_date else "",
 		"custom_sales_order_id": dn.get("custom_sales_order_id") or "",
-		# Invoice No is set on the Sales Order; show its live value.
-		"custom_invoice_no": (
+		# Invoice No is set on the Sales Order; show its live value (masked under a pending
+		# Change / Cancellation Request, spec 9.5).
+		"custom_invoice_no": _shown_invoice(
 			frappe.db.get_value("Sales Order", dn.get("custom_sales_order_id"), "custom_invoice_no")
-			if dn.get("custom_sales_order_id") else ""
+			if dn.get("custom_sales_order_id") else "",
+			dn.get("custom_sales_order_id"), pick_list_name,
 		) or "",
 		"pick_list_name": pick_list_name,
 		"custom_lr_gr_no": dn.get("custom_lr_gr_no") or "",
@@ -423,6 +425,10 @@ def get_delivery_note_list(
 
 	for r in rows:
 		r["custom_invoice_no"] = inv_by_so.get(r.get("custom_sales_order_id"), "")
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows(rows, so_key="custom_sales_order_id", pdf_fields=())
+	for r in rows:
 		if r.get("custom_dispatch_date"):
 			try:
 				r["custom_dispatch_date"] = formatdate(str(r["custom_dispatch_date"])[:10])
@@ -467,7 +473,16 @@ def _so_po_invoice(so_id):
 	r = frappe.db.get_value(
 		"Sales Order", so_id, ["po_no", "custom_po_number", "custom_invoice_no"], as_dict=True
 	) or {}
-	return (r.get("custom_po_number") or r.get("po_no") or ""), (r.get("custom_invoice_no") or "")
+	return (r.get("custom_po_number") or r.get("po_no") or ""), (_shown_invoice(r.get("custom_invoice_no"), so_id) or "")
+
+
+def _shown_invoice(value, sales_order, pick_list=None):
+	"""Change & Cancellation spec 9.5: what a non-Accounts user may see of the invoice number."""
+	if not value or not sales_order:
+		return value
+	from alpinos.order_requests.restrictions import mask_value
+
+	return mask_value(value, sales_order, pick_list or None)
 
 
 # Changes(HP) #45: the bulk LR sheet carries the dispatch line as the Delivery Note list

@@ -204,7 +204,8 @@ def _first_row_only(expr):
 
 
 # The row's Sales Order ID: the order, or SOR-.../2, /3 for its later Pick Lists.
-_SO_REF = "(CASE WHEN IFNULL(part.part_no, 1) >= 2 THEN CONCAT(so.name, '/', part.part_no) ELSE so.name END)"
+# Change & Cancellation spec 16.5: every part of an order listed in parts carries its suffix, /1 included
+_SO_REF = "(CASE WHEN IFNULL(part.part_no, 0) >= 1 THEN CONCAT(so.name, '/', part.part_no) ELSE so.name END)"
 _ROW_INVOICE = _per_part("so.custom_invoice_no", "part.invoice_no")
 _ROW_DISPATCH = _per_part("pl.dispatch_date", "part.dispatch_date")
 _ROW_LR = _per_part("dn.lr_no", "pdn.lr_no")
@@ -683,6 +684,12 @@ def _build(filters, columns, sort_field, sort_dir):
 		if key == "invoice_id":
 			# The column shows AHF/26-27/6055 but the order stores 6055: accept either.
 			value = _strip_invoice_prefix(value)
+			# Change & Cancellation spec 9.5: a masked invoice number is not found by searching for it
+			from alpinos.order_requests.restrictions import unmasked_orders_sql
+
+			hide = unmasked_orders_sql("so")
+			if hide:
+				conditions.append(hide)
 		if key == "only_invoice":
 			if not sees_only_invoice() or value not in ("Yes", "No"):
 				continue
@@ -736,6 +743,11 @@ def _fetch(filters, columns, sort_field, sort_dir, start=0, limit=None):
 	if "undispatched" in select_keys:
 		attach_undispatched(rows)
 	attach_part_invoices(rows)
+	# SO / PL / DN Change & Cancellation spec 9.5: an invoice under a pending request is masked
+	# for a non-Accounts user, on screen and in the export alike
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows(rows, so_key="so_name", pl_key="pick_list", no_fields=("invoice_id",), pdf_fields=())
 	return rows, cint(total), select_keys
 
 

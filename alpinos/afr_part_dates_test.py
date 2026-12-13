@@ -108,10 +108,12 @@ def _run():
 	# part 2 on D2, made after the invoice: its Pick List fetched the order's number
 	pl2 = _copy_pick_list(pl1, D2, "INV-T1")
 	ref2 = name + "/2"
+	# Change & Cancellation spec 16.5: once the order is in parts, part 1 reads /1 as well
+	ref1 = name + "/1"
 	check("part 2 shows on its day, without the order's invoice number",
 		lambda: _assert(_rows(name, D2) == [(ref2, "12-01-2031", "")], _rows(name, D2)))
 	check("part 1 keeps its invoice and its day once part 2 exists",
-		lambda: _assert(_rows(name, D1, 1) == [(name, "10-01-2031", "INV-T1")], _rows(name, D1, 1)))
+		lambda: _assert(_rows(name, D1, 1) == [(ref1, "10-01-2031", "INV-T1")], _rows(name, D1, 1)))
 
 	# part 2 gets its own invoice; until its PDF is fetched it stays in the default view
 	frappe.db.set_value("Pick List", pl2, "custom_invoice_no", "INV-T2", update_modified=False)
@@ -127,4 +129,4 @@ def _run():
 		sorted({(r.get("sales_order_id"), r.get("dispatch_date")) for r in __import__(
 			"alpinos.alpinos_development.report.accounts_format_report.accounts_format_report", fromlist=["execute"]
 		).execute({"from_date": D1, "to_date": D2, "sales_order": name, "show_all": 1})[1]})
-		== [(name, "10-01-2031"), (ref2, "12-01-2031")]))
+		== [(ref1, "10-01-2031"), (ref2, "12-01-2031")]))

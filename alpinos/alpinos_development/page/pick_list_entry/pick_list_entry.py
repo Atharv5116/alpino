@@ -119,6 +119,13 @@ def get_pick_list_data(name):
 	_po = frappe.db.get_value("Sales Order", _so, "po_no") if _so else None
 	doc_dict["custom_party_code"] = _po or doc.get("custom_customer_name") or doc_dict.get("custom_party_code") or ""
 
+	# SO / PL / DN Change & Cancellation spec 9.5: the invoice of a record under a pending request is
+	# masked for a non-Accounts user
+	if doc_dict.get("custom_invoice_no") and _so:
+		from alpinos.order_requests.restrictions import mask_value
+
+		doc_dict["custom_invoice_no"] = mask_value(doc_dict["custom_invoice_no"], _so, doc.name)
+
 	return doc_dict
 
 @frappe.whitelist()
@@ -179,6 +186,10 @@ def save_pick_list_keep_draft(name, header, items):
 	_assert_pick_list_write(doc, header)
 	if doc.docstatus != 0:
 		frappe.throw("Only draft Pick Lists can be saved with this action.")
+	# Change & Cancellation spec 9.3: these writes skip the document hooks, so check here
+	from alpinos.order_requests.guards import assert_pick_list_page_save
+
+	assert_pick_list_page_save(name, header, items)
 
 	frappe.db.set_value('Pick List', name, {k: v for k, v in header.items()}, update_modified=False)
 
@@ -222,6 +233,10 @@ def save_pick_list_data(name, header, items, short_pick_action=None,
 	doc.check_permission('write')
 	_assert_pick_list_write(doc, header)
 	assert_company(doc, ptype="submit")
+	# Change & Cancellation spec 9.3: these writes skip the document hooks, so check here
+	from alpinos.order_requests.guards import assert_pick_list_page_save
+
+	assert_pick_list_page_save(name, header, items)
 	
 	# Write header directly to the Pick List document in DB
 	frappe.db.set_value('Pick List', name, {
@@ -406,6 +421,10 @@ def get_pick_list_entry_list(
 			inv_by_so[r.name] = r.custom_invoice_no or ""
 	for r in data:
 		r["custom_invoice_no"] = inv_by_so.get(r.get("custom_sales_order_id"), "")
+	# Change & Cancellation spec 9.5: masked while the record is under a pending request
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows(data, so_key="custom_sales_order_id", pl_key="name", pdf_fields=())
 
 	return {
 		"data": data,

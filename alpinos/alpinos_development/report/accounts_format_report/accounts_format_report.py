@@ -1153,6 +1153,19 @@ def _get_data(filters):
 		needle = _invoice_q.lower()
 		data = [r for r in data if needle in (r.get("invoice_no") or "").lower()]
 
+	# Change & Cancellation spec 12.6: Revised Orders – Re-download Required
+	if cint(filters.get("revised_only")) and data:
+		from alpinos.afr_export import row_key as _rk
+		from alpinos.order_requests.afr import revised_keys
+
+		_revised = revised_keys({_rk(r) for r in data})
+		data = [r for r in data if _rk(r) in _revised]
+	# spec 12.8: an export leaves out previously downloaded records with an unresolved request
+	if frappe.flags.get("afr_exporting") and data:
+		from alpinos.order_requests.afr import split_rows
+
+		data, _excluded = split_rows(data)
+
 	# Changes(HP) #110: every export of each row, oldest first
 	from alpinos.afr_export import fill_history
 

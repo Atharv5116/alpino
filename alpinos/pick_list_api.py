@@ -489,6 +489,14 @@ def download_pick_list_pdfs_zip(pick_lists):
 	if not pick_lists:
 		frappe.throw(frappe._("Please select at least one Pick List."))
 
+	# Change & Cancellation spec 9.4: a Pick List under a pending request is left out
+	from alpinos.order_requests import downloads as DL
+	from alpinos.order_requests.restrictions import download_split
+
+	pick_lists, restricted = download_split("Pick List", pick_lists)
+	if restricted and not pick_lists:
+		DL.refuse_all(restricted)
+	DL.note(restricted)
 	buf = BytesIO()
 	added = 0
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

@@ -349,7 +349,8 @@ def _hp128():
 	def _listed():
 		rows = [r for r in _rows(sales_order=so) if r.so_name == so]
 		ids = [r.sales_order for r in rows]
-		_assert(ids[:2] == [so, two], ids)
+		# Change & Cancellation spec 16.5: part 1 carries /1 as well
+		_assert(ids[:2] == [f"{so}/1", two], ids)
 		_assert([r.pick_list for r in rows[:2]] == pls[:2], [r.pick_list for r in rows])
 		_assert(f"{TAG}1" in (rows[0].invoice_id or "") and f"{TAG}2" in (rows[1].invoice_id or ""), [r.invoice_id for r in rows])
 		_assert(all(r.so_name == so for r in rows), "a row lost its order")
@@ -401,8 +402,8 @@ def _hp128():
 
 	def _keys():
 		keys = Q.get_all_sales_orders(filters=json.dumps({"sales_order": so}))
-		_assert(so in keys and two in keys, keys)
-		Q.assert_orders_in_channel([two])  # the part is checked as its order
+		_assert(f"{so}/1" in keys and two in keys, keys)
+		Q.assert_orders_in_channel([f"{so}/1", two])  # each part is checked as its order
 
 	check("#128 Download All lists every row ID; the channel check reads a part as its order", _keys)
 
@@ -426,7 +427,7 @@ def _hp128():
 
 	def _entries():
 		got = {e.reference: e.invoice_no for e in Q._invoice_entries([so, two])}
-		_assert(got == {so: f"{TAG}1", two: f"{TAG}2"}, got)
+		_assert(got == {f"{so}/1": f"{TAG}1", two: f"{TAG}2"}, got)
 
 	check("#128 Download Selected takes each part's own invoice", _entries)
 

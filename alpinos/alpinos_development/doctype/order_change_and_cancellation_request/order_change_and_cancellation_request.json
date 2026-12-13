@@ -1,0 +1,557 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "OCR-.FYS.-.#####",
+ "creation": "2026-12-13 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "request_section",
+  "request_type",
+  "requested_from",
+  "reference_document",
+  "request_status",
+  "request_cb1",
+  "created_by",
+  "requested_by",
+  "requested_at",
+  "order_section",
+  "company",
+  "channel",
+  "customer_type",
+  "customer",
+  "customer_name",
+  "order_cb1",
+  "sales_order",
+  "pick_list",
+  "delivery_note",
+  "order_cb2",
+  "dispatch_date",
+  "original_dispatch_date",
+  "fulfilment_reference",
+  "linked_documents",
+  "reason_section",
+  "reason",
+  "remarks",
+  "change_section",
+  "change_details",
+  "fulfilment_action",
+  "cancellation_section",
+  "cancellation_scope",
+  "cancellation_details",
+  "decision_section",
+  "accounts_decision",
+  "approved_by",
+  "approved_at",
+  "decision_cb1",
+  "rejected_by",
+  "rejected_at",
+  "rejection_reason",
+  "execution_section",
+  "changes_applied_at",
+  "cancellation_completed_at",
+  "last_executed_by",
+  "execution_cb1",
+  "last_execution_attempt_at",
+  "failed_document",
+  "execution_failure_reason",
+  "activity_section",
+  "activity_html",
+  "internal_section",
+  "scope_type",
+  "proposed_payload",
+  "affected_records",
+  "invoice_link_pending",
+  "invoice_relinked_at",
+  "previous_invoices",
+  "client_token"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_section",
+   "fieldtype": "Section Break",
+   "label": "Request Information"
+  },
+  {
+   "fieldname": "request_type",
+   "fieldtype": "Select",
+   "label": "Request Type",
+   "options": "Change\nCancellation",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_from",
+   "fieldtype": "Link",
+   "label": "Requested From",
+   "options": "DocType",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_document",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference Document",
+   "options": "requested_from",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_status",
+   "fieldtype": "Select",
+   "label": "Request Status",
+   "options": "Pending Accounts Approval\nRejected\nApproved\nChanges Applied\nPending Warehouse Cancellation\nPending Sales Order Cancellation\nCancellation Completed\nExecution Failed",
+   "default": "Pending Accounts Approval",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "created_by",
+   "fieldtype": "Link",
+   "label": "Created By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Requested By",
+   "options": "User",
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "fieldtype": "Datetime",
+   "label": "Requested At",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "order_section",
+   "fieldtype": "Section Break",
+   "label": "Order Information"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "label": "Channel",
+   "options": "\nOffline\nE-Com",
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "customer_type",
+   "fieldtype": "Link",
+   "label": "Customer Type",
+   "options": "Alpino Customer Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "label": "Customer Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order ID",
+   "options": "Sales Order",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "pick_list",
+   "fieldtype": "Link",
+   "label": "Pick List ID",
+   "options": "Pick List",
+   "search_index": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Delivery Note ID",
+   "options": "Delivery Note",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "order_cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "dispatch_date",
+   "fieldtype": "Date",
+   "label": "Dispatch Date",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "original_dispatch_date",
+   "fieldtype": "Date",
+   "label": "Original Dispatch Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fulfilment_reference",
+   "fieldtype": "Data",
+   "label": "Fulfilment Reference",
+   "in_list_view": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "linked_documents",
+   "fieldtype": "Table",
+   "label": "Linked Documents",
+   "options": "Order Request Linked Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason_section",
+   "fieldtype": "Section Break",
+   "label": "Reason & Remarks"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Text",
+   "label": "Remarks for Accounts",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "change_section",
+   "fieldtype": "Section Break",
+   "label": "Change Details",
+   "depends_on": "eval:doc.request_type=='Change'"
+  },
+  {
+   "fieldname": "change_details",
+   "fieldtype": "Table",
+   "label": "Change Details",
+   "options": "Order Request Change Detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fulfilment_action",
+   "fieldtype": "Select",
+   "label": "Fulfilment Action",
+   "options": "\nPartial\nForce Close",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancellation_section",
+   "fieldtype": "Section Break",
+   "label": "Cancellation Details",
+   "depends_on": "eval:doc.request_type=='Cancellation'"
+  },
+  {
+   "fieldname": "cancellation_scope",
+   "fieldtype": "Data",
+   "label": "Cancellation Scope",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancellation_details",
+   "fieldtype": "Table",
+   "label": "Cancellation Scope Documents",
+   "options": "Order Request Cancellation Detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts Decision"
+  },
+  {
+   "fieldname": "accounts_decision",
+   "fieldtype": "Select",
+   "label": "Accounts Decision",
+   "options": "Pending\nApproved\nRejected",
+   "default": "Pending",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_at",
+   "fieldtype": "Datetime",
+   "label": "Approved At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decision_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rejected_by",
+   "fieldtype": "Link",
+   "label": "Rejected By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rejected_at",
+   "fieldtype": "Datetime",
+   "label": "Rejected At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rejection_reason",
+   "fieldtype": "Text",
+   "label": "Rejection Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "execution_section",
+   "fieldtype": "Section Break",
+   "label": "Execution Information"
+  },
+  {
+   "fieldname": "changes_applied_at",
+   "fieldtype": "Datetime",
+   "label": "Changes Applied At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancellation_completed_at",
+   "fieldtype": "Datetime",
+   "label": "Cancellation Completed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_executed_by",
+   "fieldtype": "Link",
+   "label": "Last Executed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "execution_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_execution_attempt_at",
+   "fieldtype": "Datetime",
+   "label": "Last Execution Attempt At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failed_document",
+   "fieldtype": "Data",
+   "label": "Affected Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "execution_failure_reason",
+   "fieldtype": "Text",
+   "label": "Execution Failure Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "activity_section",
+   "fieldtype": "Section Break",
+   "label": "Activity Logs"
+  },
+  {
+   "fieldname": "activity_html",
+   "fieldtype": "HTML",
+   "label": "Activity Logs"
+  },
+  {
+   "fieldname": "internal_section",
+   "fieldtype": "Section Break",
+   "label": "System",
+   "hidden": 1
+  },
+  {
+   "fieldname": "scope_type",
+   "fieldtype": "Select",
+   "label": "Scope Type",
+   "options": "Order\nFulfilment",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "proposed_payload",
+   "fieldtype": "Long Text",
+   "label": "Proposed Payload",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "affected_records",
+   "fieldtype": "Long Text",
+   "label": "Affected Records",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoice_link_pending",
+   "fieldtype": "Check",
+   "label": "Invoice Linking Pending",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoice_relinked_at",
+   "fieldtype": "Datetime",
+   "label": "Invoice Linked Again At",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_invoices",
+   "fieldtype": "Long Text",
+   "label": "Previous Invoices",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_token",
+   "fieldtype": "Data",
+   "label": "Client Token",
+   "hidden": 1,
+   "unique": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-13 15:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Order Change and Cancellation Request",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 0,
+   "share": 0,
+   "write": 0,
+   "create": 0,
+   "delete": 0
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "show_title_field_in_link": 0,
+ "search_fields": "sales_order,fulfilment_reference,request_type,request_status,customer,customer_name",
+ "in_create": 1,
+ "naming_rule": "Expression (old style)"
+}

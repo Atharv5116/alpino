@@ -12,7 +12,10 @@ row went out in an Excel export.
     Both exports are covered: the Invoice Sync page's Download and the report's own Export.
 """
 
+import json
+
 import frappe
+from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import format_datetime, now_datetime
 
@@ -95,6 +98,10 @@ def record_export(rows, source):
 				"source": source,
 			}
 		).insert(ignore_permissions=True)
+	# Change & Cancellation spec 12.3: the records in this file are now downloaded
+	from alpinos.order_requests.afr import mark_downloaded
+
+	mark_downloaded(keys, source, now)
 	stamp = _fmt(now)
 	for r in rows:
 		if r.get("sales_order_id"):
@@ -105,21 +112,39 @@ def record_export(rows, source):
 def export_query():
 	"""The report's own Export, logged for the Accounts Format Report (Changes(HP) #110).
 
-	frappe.desk.query_report.export_query builds the file from a fresh run of the report; this
-	runs the report once more with the same filters to know which rows went out, logs them,
-	and then lets Frappe build the file (in the same transaction).
+	frappe.desk.query_report.export_query builds the file from the report's rows (the stored
+	result of a prepared report, else a fresh run). This reads the same rows first, leaves out
+	the records with an unresolved request (Change & Cancellation spec 12.8), logs what goes
+	out, and hands Frappe the positions of exactly those rows (in the same transaction).
 	"""
 	from frappe.desk.query_report import export_query as frappe_export_query
+	from frappe.desk.query_report import run as run_report
 
 	form = frappe.form_dict
 	if form.get("report_name") == REPORT:
-		from alpinos.alpinos_development.report.accounts_format_report import accounts_format_report as AFR
+		from alpinos.order_requests.afr import EXCLUDED_MESSAGE, split_rows
 
-		filters = frappe.parse_json(form.get("filters") or "{}") or {}
-		_cols, rows = AFR.execute(filters)
-		# the user may have exported only the rows on screen (visible_idx); log exactly those
+		# The rows exactly as Frappe's export will read them: the stored result when the report runs
+		# as a prepared report (it does on the sites), else a fresh run. visible_idx holds positions
+		# in THIS list.
+		data = run_report(REPORT, form.get("filters"), custom_columns=frappe.parse_json(form.get("custom_columns") or "[]"),
+			are_default_filters=False) or {}
+		full = data.get("result") or []
+		full = [r for r in full if isinstance(r, dict)]
 		visible = frappe.parse_json(form.get("visible_idx") or "[]") or []
 		if visible and not frappe.utils.sbool(form.get("ignore_visible_idx")):
-			rows = [rows[i] for i in visible if isinstance(i, int) and 0 <= i < len(rows)]
-		record_export(rows, "Report Export")
+			picked = [i for i in visible if isinstance(i, int) and 0 <= i < len(full)]
+		else:
+			picked = list(range(len(full)))
+		# Change & Cancellation spec 12.8: records with an unresolved request stay out of the file
+		keep, _refs = split_rows([full[i] for i in picked])
+		kept = {id(r) for r in keep}
+		picked = [i for i in picked if id(full[i]) in kept]
+		if full and not picked:
+			frappe.throw(EXCLUDED_MESSAGE, title=_("Nothing to export"))
+		if len(picked) < len(full) or form.get("visible_idx"):
+			# Frappe's export then takes exactly these rows, in this order (also in a background export)
+			form["visible_idx"] = json.dumps(picked)
+			form["ignore_visible_idx"] = 0
+		record_export([full[i] for i in picked], "Report Export")
 	return frappe_export_query()

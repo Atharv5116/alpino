@@ -96,10 +96,12 @@ def _month_label(d):
 
 
 # ── report rows (shared by the page table + the Excel download) ──────────────
-def _report(from_date, to_date, channel=None, customer=None, customer_type=None):
+def _report(from_date, to_date, channel=None, customer=None, customer_type=None, revised_only=None):
 	from alpinos.alpinos_development.report.accounts_format_report.accounts_format_report import execute
 
 	filters = {"from_date": from_date, "to_date": to_date}
+	if frappe.utils.cint(revised_only):
+		filters["revised_only"] = 1
 	if channel:
 		filters["channel"] = channel
 	if customer:
@@ -110,18 +112,20 @@ def _report(from_date, to_date, channel=None, customer=None, customer_type=None)
 
 
 @frappe.whitelist()
-def get_report_rows(from_date, to_date, channel=None, customer=None, customer_type=None):
+def get_report_rows(from_date, to_date, channel=None, customer=None, customer_type=None, revised_only=None):
 	"""Columns + data for the Invoice Sync page table (same content as the Accounts Format report)."""
-	columns, data = _report(from_date, to_date, channel, customer, customer_type)
+	columns, data = _report(from_date, to_date, channel, customer, customer_type, revised_only)
 	return {"columns": columns, "data": data}
 
 
 @frappe.whitelist()
-def download_report_excel(from_date, to_date, channel=None, customer=None, customer_type=None):
+def download_report_excel(from_date, to_date, channel=None, customer=None, customer_type=None, revised_only=None):
 	"""Stream the Accounts Format rows as an .xlsx (Invoice No column left blank to fill in)."""
 	from frappe.utils.xlsxutils import make_xlsx
 
-	columns, data = _report(from_date, to_date, channel, customer, customer_type)
+	# Change & Cancellation spec 12.8: records with an unresolved request stay out of the file
+	frappe.flags.afr_exporting = True
+	columns, data = _report(from_date, to_date, channel, customer, customer_type, revised_only)
 	# Changes(HP) #110: this export is logged per row (same transaction as the file), and the
 	# file shows it in Accounts Format Exported At
 	from alpinos.afr_export import record_export

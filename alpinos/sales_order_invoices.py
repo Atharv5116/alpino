@@ -190,6 +190,14 @@ def get_sales_order_invoices(sales_order):
 		# when the order has one invoice. Against one of several it would read as that part's.
 		invoices[0]["invoice_amount"] = flt(so.custom_total_invoice_value)
 	invoices.sort(key=lambda i: i["part_no"])
+	# Change & Cancellation spec 9.5: a part under a pending request shows masked, without its PDF
+	from alpinos.order_requests.restrictions import mask_rows
+
+	for i in invoices:
+		i["_so"] = sales_order
+	mask_rows(invoices, so_key="_so", pl_key="pick_list", no_fields=("invoice_no",), pdf_fields=("invoice_pdf",))
+	for i in invoices:
+		i.pop("_so", None)
 
 	return {
 		"sales_order": sales_order,
