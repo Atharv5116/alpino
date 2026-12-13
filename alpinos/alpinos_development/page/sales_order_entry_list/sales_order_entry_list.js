@@ -267,6 +267,12 @@ var SalesOrderEntryListPage = class {
 			);
 			if (this.btn_bulk_pick_lists) this.btn_bulk_pick_lists.hide();
 		}
+		// Change & Cancellation Requests (spec 7.11): approved cancellations awaiting the order's cancellation
+		if (window.alpinos && alpinos.order_requests && alpinos.order_requests.can_view_pending('Sales Order')) {
+			this.page.add_inner_button(__('Pending Cancellation'), () =>
+				alpinos.order_requests.open_pending_cancellations('Sales Order')
+			);
+		}
 		// Only for someone the queue will let in, or the button leads to "Not permitted".
 		// v15 boots the permitted pages; v16 does not, so ask the server there.
 		const add_queue_button = () =>
@@ -408,6 +414,10 @@ var SalesOrderEntryListPage = class {
 			if (this.btn_resync_invoices) this.btn_resync_invoices.hide();
 			if (this.btn_bulk_pick_lists) this.btn_bulk_pick_lists.hide();
 			if (this.page.clear_indicator) this.page.clear_indicator();
+		}
+		// spec 9.4: a selection of only restricted orders cannot be downloaded
+		if (window.alpinos && alpinos.order_requests) {
+			alpinos.order_requests.sync_bulk_downloads(checked, [this.btn_download_pdf, this.btn_order_invoice]);
 		}
 	}
 
@@ -922,6 +932,8 @@ var SalesOrderEntryListPage = class {
 			</tr>`);
 		});
 		alpDimPlaceholderCells(tb && tb[0]);
+		// spec 9.4: rows whose documents may not be downloaded now (server flag downloads_blocked)
+		if (window.alpinos && alpinos.order_requests) alpinos.order_requests.note_download_rows(tb, rows, '.so-list-row-select');
 	}
 
 	update_pager() {

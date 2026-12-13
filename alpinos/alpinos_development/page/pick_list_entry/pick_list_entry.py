@@ -422,9 +422,10 @@ def get_pick_list_entry_list(
 	for r in data:
 		r["custom_invoice_no"] = inv_by_so.get(r.get("custom_sales_order_id"), "")
 	# Change & Cancellation spec 9.5: masked while the record is under a pending request
-	from alpinos.order_requests.restrictions import mask_rows
+	from alpinos.order_requests.restrictions import mark_download_blocked, mask_rows
 
 	mask_rows(data, so_key="custom_sales_order_id", pl_key="name", pdf_fields=())
+	mark_download_blocked(data, "Pick List", so_key="custom_sales_order_id")
 
 	return {
 		"data": data,

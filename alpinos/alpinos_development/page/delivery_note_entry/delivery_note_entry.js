@@ -49,18 +49,21 @@ frappe.pages['delivery_note_entry'].on_page_load = function(wrapper) {
 		frappe.db.get_value('Delivery Note', page.dn_name,
 			['custom_transporter_name', 'custom_lr_gr_no', 'custom_dispatch_date']).then((r) => {
 			const cur = (r && r.message) || {};
+			// Change & Cancellation Requests: on a controlled Delivery Note only the LR No. is direct
+			const locked = page._ocr_locked ? 1 : 0;
+			const locked_note = locked ? __('Changed through Raise Request, Change Request.') : '';
 			const d = new frappe.ui.Dialog({
 				title: __('Edit After Submission'),
 				fields: [
-					{ fieldtype: 'Data', fieldname: 'custom_transporter_name', label: __('Transporter'), default: cur.custom_transporter_name || '' },
+					{ fieldtype: 'Data', fieldname: 'custom_transporter_name', label: __('Transporter'), default: cur.custom_transporter_name || '', read_only: locked, description: locked_note },
 					{ fieldtype: 'Data', fieldname: 'custom_lr_gr_no', label: __('LR No.'), default: cur.custom_lr_gr_no || '' },
-					{ fieldtype: 'Date', fieldname: 'custom_dispatch_date', label: __('Dispatch Date'), default: cur.custom_dispatch_date || '' },
+					{ fieldtype: 'Date', fieldname: 'custom_dispatch_date', label: __('Dispatch Date'), default: cur.custom_dispatch_date || '', read_only: locked, description: locked_note },
 				],
 				primary_action_label: __('Update'),
 				primary_action(v) {
 					frappe.call({
 						method: 'alpinos.after_submit_sync.update_after_submit_fields',
-						args: { doctype: 'Delivery Note', name: page.dn_name, values: v },
+						args: { doctype: 'Delivery Note', name: page.dn_name, values: locked ? { custom_lr_gr_no: v.custom_lr_gr_no } : v },
 						freeze: true,
 						callback: (res) => {
 							if (res.exc) return;
@@ -207,6 +210,118 @@ frappe.pages['delivery_note_entry'].on_page_load = function(wrapper) {
 		const out = _render_data_full.apply(this, arguments);
 		alpinos.view_only.apply(page, 'Delivery Note', { keep: ['#btn-dn-print', '#btn-dn-list', '#btn-dn-back'] });
 		return out;
+	};
+
+	// Change & Cancellation Requests: lock message, open requests, Raise Request, Change Logs.
+	const _render_data_view = page.render_data;
+	page.render_data = function(data) {
+		const out = _render_data_view.apply(this, arguments);
+		page.mount_order_requests(data);
+		return out;
+	};
+	page.mount_order_requests = function(data) {
+		if (!(window.alpinos && alpinos.order_requests && alpinos.order_requests.mount)) return;
+		const name = data && data.name;
+		if (!name) {
+			alpinos.order_requests.clear(page);
+			page._ocr_ctx = null;
+			return;
+		}
+		page._ocr_data = data;
+		// the last known context of this Delivery Note applies at once, the fresh one when it arrives
+		if (page._ocr_ctx && page._ocr_ctx_name === name) page.apply_request_lock(page._ocr_ctx);
+		alpinos.order_requests.protect_masked(page.main);
+		alpinos.order_requests.mount(page, 'Delivery Note', name, {
+			reload: () => page.load_data(name),
+			on_context: (ctx) => {
+				if (page.dn_name !== name) return;
+				page._ocr_ctx = ctx;
+				page._ocr_ctx_name = name;
+				page.apply_request_lock(ctx);
+			},
+			change_mode: page.change_mode(name),
+			// spec 9.4: the Delivery Note print / PDF
+			download_buttons: () => [page.main.find('#btn-dn-print')],
+		});
+	};
+
+	// Change Request mode (spec 6.2-6.6): Transporter, Dispatch Date and each product's Quantity
+	// become editable and a product can be marked for removal. The linked Pick List follows on
+	// approval; the server's preview shows both documents.
+	page.change_mode = function(name) {
+		return {
+			note: () => __('A quantity change or removal is applied to the linked Pick List too. A removed product cannot be restored from a Delivery Note.'),
+			enter: () => page.cr_enter(name),
+			collect: () => page.cr_collect(),
+			leave: () => page.load_data(name),
+		};
+	};
+	page.cr_enter = function(name) {
+		const NSo = alpinos.order_requests;
+		const data = page._ocr_data;
+		if (!data || data.name !== name || page.dn_name !== name) {
+			return Promise.reject({ message: __('Open the Delivery Note again and retry.') });
+		}
+		NSo.cr_edit(page.main.find('[data-fieldname="custom_transporter_name"]'),
+			{ f: 'custom_transporter_name', type: 'Data', cur: data.custom_transporter_name || '' });
+		NSo.cr_edit(page.main.find('[data-fieldname="custom_dispatch_date"]'),
+			{ f: 'custom_dispatch_date', type: 'Date', cur: data.custom_dispatch_date_value || '' });
+		const by_name = {};
+		(data.items || []).forEach((it) => { by_name[it.name] = it; });
+		page.main.find('th.dn-col-action').show();
+		page.main.find('#dn-items-body tr[data-row-name]').each(function() {
+			const tr = $(this);
+			const it = by_name[tr.attr('data-row-name')];
+			if (!it) return;
+			const $qty = tr.find('.dn-item-qty');
+			if ($qty.length) NSo.cr_edit($qty, { f: 'qty', type: 'Float', cur: flt(it.qty), row: it.name });
+			else tr.children('td').eq(3).html(NSo.cr_input({ f: 'qty', type: 'Float', cur: it.qty, row: it.name, width: 80 }));
+			tr.find('td.dn-col-action').show().addClass('ocr-cr-keep')
+				.append(`<button type="button" class="btn btn-xs btn-default ocr-cr-btn ocr-cr-remove">${__('Remove')}</button>`);
+		});
+		page.main.find('#dn-items-body').off('.ocrcr').on('click.ocrcr', '.ocr-cr-remove', function() {
+			const tr = $(this).closest('tr');
+			const on = !tr.hasClass('ocr-cr-removed');
+			tr.toggleClass('ocr-cr-removed', on);
+			tr.find('.ocr-cr-in').prop('disabled', on);
+			$(this).text(on ? __('Undo Remove') : __('Remove'));
+		});
+		return Promise.resolve();
+	};
+	page.cr_collect = function() {
+		const c = alpinos.order_requests.cr_collect(page.main);
+		const header = {};
+		['custom_transporter_name', 'custom_dispatch_date'].forEach((f) => {
+			if (f in c.header) header[f] = c.header[f];
+		});
+		const items = [];
+		page.main.find('#dn-items-body tr[data-row-name]').each(function() {
+			const tr = $(this);
+			const name = tr.attr('data-row-name');
+			if (tr.hasClass('ocr-cr-removed')) {
+				items.push({ name, remove: 1 });
+				return;
+			}
+			const ch = c.rows[name];
+			if (ch && 'qty' in ch) items.push({ name, qty: ch.qty });
+		});
+		return { header, items };
+	};
+	// A controlled Delivery Note is changed or cancelled only through a request. The LR No. stays
+	// directly editable except while an approved cancellation awaits execution (spec 6.3, 9.3).
+	page.apply_request_lock = function(ctx) {
+		page._ocr_locked = !!(ctx && ctx.stage && ctx.stage !== 'Existing Workflow');
+		page._ocr_lr_blocked = !!(ctx && ctx.stage === 'Cancellation Awaiting Execution');
+		if (!page._ocr_locked) return;
+		const msg = __('This order is locked because the Accounts Format Report has been downloaded. Kindly raise a Change or Cancellation Request.');
+		if (page.btn_cancel_dn) page.btn_cancel_dn.hide();
+		if (page.btn_edit_after_submit && page._ocr_lr_blocked) page.btn_edit_after_submit.hide();
+		['custom_transporter_name', 'custom_dispatch_date'].forEach((fn) => {
+			page.main.find(`[data-fieldname="${fn}"]`).prop('readonly', true).attr('title', msg);
+		});
+		if (page._ocr_lr_blocked) page.main.find('[data-fieldname="custom_lr_gr_no"]').prop('readonly', true);
+		page.main.find('.dn-item-qty').prop('readonly', true).attr('title', msg);
+		page.main.find('.dn-item-remove').hide();
 	};
 
 	page.render_dispatch_to = function(rows) {

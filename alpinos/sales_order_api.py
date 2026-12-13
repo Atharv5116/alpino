@@ -2594,9 +2594,10 @@ def _attach_so_list_row_extras(rows):
 		r["invoice_downloaded"] = 1 if meta.get("custom_invoice_downloaded") else 0
 		r["asn_details"] = asn_map.get(r.name) or []
 	# Change & Cancellation spec 9.5: the invoice of a record under a pending request is masked
-	from alpinos.order_requests.restrictions import mask_rows
+	from alpinos.order_requests.restrictions import mark_download_blocked, mask_rows
 
 	mask_rows(rows, so_key="name", no_fields=("invoice_no",), pdf_fields=("has_invoice_pdf",))
+	mark_download_blocked(rows, "Sales Order", so_key="name")
 
 	# Opportunity to SO doc Section 8: Payment Status / Payment Attachments of the linked
 	# Quotation, read live (the Accounts layout shows them)

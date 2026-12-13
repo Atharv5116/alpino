@@ -1107,7 +1107,167 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 		alpinos.view_only.apply(page, 'Pick List', { keep: ['#btn-print-packing', '#btn-go-to-list'] });
 		return out;
 	};
-	
+
+	// Change & Cancellation Requests: lock message, open requests, Raise Request, Change Logs.
+	const _render_data_view = page.render_data;
+	page.render_data = function(data) {
+		const out = _render_data_view.apply(this, arguments);
+		page.mount_order_requests(data);
+		return out;
+	};
+	page.mount_order_requests = function(data) {
+		if (!(window.alpinos && alpinos.order_requests && alpinos.order_requests.mount)) return;
+		const name = page.pick_list_name;
+		if (!name || name === 'New Pick List' || !data || data.name !== name) {
+			alpinos.order_requests.clear(page);
+			page._ocr_ctx = null;
+			return;
+		}
+		page._ocr_data = data;
+		// the last known context of this Pick List applies at once, the fresh one when it arrives
+		if (page._ocr_ctx && page._ocr_ctx_name === name) page.apply_request_lock(page._ocr_ctx);
+		alpinos.order_requests.mount(page, 'Pick List', name, {
+			reload: () => page.load_data(),
+			on_context: (ctx) => {
+				if (page.pick_list_name !== name) return;
+				page._ocr_ctx = ctx;
+				page._ocr_ctx_name = name;
+				page.apply_request_lock(ctx);
+			},
+			change_mode: page.change_mode(name),
+			// spec 9.4: the Pick List PDF (stickers are not a document download)
+			download_buttons: () => [page.main.find('#btn-print-packing')],
+		});
+	};
+
+	// Change Request mode (spec 5.2-5.8): PO No., Transporter, Gate, Dispatch Date, Pick Qty and
+	// Box become editable, each product can be marked for removal and a product removed earlier
+	// can be restored. The page's own Box and totals calculation keeps running; the server's
+	// preview gives the values that count.
+	page.change_mode = function(name) {
+		return {
+			note: () => __('A changed Pick Qty recalculates the Box; a Box changed by hand keeps the Pick Qty. Removed products can be restored under Removed Items.'),
+			enter: () => page.cr_enter(name),
+			collect: () => page.cr_collect(),
+			leave: () => page.load_data(),
+		};
+	};
+	page.cr_rows = function() {
+		return page.main.find('#tables-container .sku-table[data-table-name]')
+			.not('[data-table-name="Combos"]').find('tbody tr[data-name]');
+	};
+	page.cr_enter = function(name) {
+		const NSo = alpinos.order_requests;
+		const data = page._ocr_data;
+		if (!data || data.name !== name || page.pick_list_name !== name) {
+			return Promise.reject({ message: __('Open the Pick List again and retry.') });
+		}
+		const esc = frappe.utils.escape_html;
+		[['custom_po_no', 'Data'], ['custom_transporter', 'Data'], ['custom_gate', 'Data'], ['custom_dispatch_date', 'Date']].forEach(([f, type]) => {
+			const cur = type === 'Date' ? String(data[f] || '').slice(0, 10) : (data[f] || '');
+			NSo.cr_edit(page.main.find(`[data-fieldname="${f}"]`), { f, type, cur });
+		});
+		const by_name = {};
+		(data.locations || []).forEach((r) => { by_name[r.name] = r; });
+		page.cr_rows().each(function() {
+			const tr = $(this);
+			const row = by_name[tr.attr('data-name')];
+			if (!row) return;
+			NSo.cr_edit(tr.find('.qty-input'), { f: 'qty', type: 'Float', cur: flt(row.qty), row: row.name });
+			NSo.cr_edit(tr.find('.box-input'), { f: 'custom_box', type: 'Float', cur: flt(row.custom_box), row: row.name });
+			tr.find('.row-actions-cell').addClass('ocr-cr-keep')
+				.append(`<button type="button" class="btn btn-xs btn-default ocr-cr-btn ocr-cr-remove">${__('Remove')}</button>`);
+		});
+		// spec 5.7.2: products removed earlier from this Pick List, restored with a Pick Qty
+		const removed = data.custom_removed_items || [];
+		const $sec = page.main.find('#removed-items-section');
+		if ($sec.length && removed.some((r) => r.name && !cint(r.restored))) {
+			$sec.find('thead tr').append(`<th>${__('RESTORE')}</th>`);
+			$sec.find('tbody tr').each(function(i) {
+				const r = removed[i];
+				$(this).append(r && r.name && !cint(r.restored)
+					? `<td class="ocr-cr-keep" style="white-space:nowrap;">
+						<label style="margin:0 6px 0 0;"><input type="checkbox" class="ocr-cr-restore" data-removed="${esc(r.name)}"> ${__('Restore')}</label>
+						<input type="number" step="any" min="0" class="form-control input-xs ocr-cr-restore-qty" value="${flt(r.removed_qty)}"
+							disabled style="display:inline-block; width:90px;" title="${esc(__('Pick Qty'))}">
+					</td>`
+					: '<td></td>');
+			});
+		}
+		const $c = page.main.find('#tables-container').off('.ocrcr');
+		// a Box typed by hand is sent; a Box the page recalculated from the Pick Qty is left to the server
+		$c.on('input.ocrcr', '.box-input.ocr-cr-in', function() {
+			$(this).attr('data-ocr-touched', '1');
+		});
+		$c.on('input.ocrcr', '.qty-input.ocr-cr-in', function() {
+			const tr = $(this).closest('tr');
+			if (tr.closest('table').attr('data-table-name') === 'Items') tr.find('.box-input').removeAttr('data-ocr-touched');
+		});
+		$c.on('click.ocrcr', '.ocr-cr-remove', function() {
+			const tr = $(this).closest('tr');
+			const on = !tr.hasClass('ocr-cr-removed');
+			const $q = tr.find('.qty-input');
+			const $b = tr.find('.box-input');
+			if (on) {
+				tr.attr({ 'data-ocr-q': $q.val(), 'data-ocr-b': $b.val() });
+				$q.val(0);
+				$b.val(0);
+			} else {
+				$q.val(tr.attr('data-ocr-q'));
+				$b.val(tr.attr('data-ocr-b'));
+			}
+			tr.toggleClass('ocr-cr-removed', on);
+			$q.prop('disabled', on);
+			$b.prop('disabled', on);
+			$(this).text(on ? __('Undo Remove') : __('Remove'));
+			page.recalculate_totals();
+		});
+		$c.on('change.ocrcr', '.ocr-cr-restore', function() {
+			$(this).closest('tr').find('.ocr-cr-restore-qty').prop('disabled', !$(this).prop('checked'));
+		});
+		return Promise.resolve();
+	};
+	page.cr_collect = function() {
+		const c = alpinos.order_requests.cr_collect(page.main);
+		const items = [];
+		page.cr_rows().each(function() {
+			const tr = $(this);
+			const name = tr.attr('data-name');
+			if (tr.hasClass('ocr-cr-removed')) {
+				items.push({ name, remove: 1 });
+				return;
+			}
+			const ch = Object.assign({}, c.rows[name] || {});
+			if ('custom_box' in ch && !tr.find('.box-input').attr('data-ocr-touched')) delete ch.custom_box;
+			if (Object.keys(ch).length) items.push(Object.assign({ name }, ch));
+		});
+		const restore = [];
+		let bad = '';
+		page.main.find('#removed-items-section .ocr-cr-restore:checked').each(function() {
+			const tr = $(this).closest('tr');
+			const qty = flt(tr.find('.ocr-cr-restore-qty').val());
+			if (qty <= 0 && !bad) bad = tr.children('td').eq(1).text().trim();
+			restore.push({ removed_row: $(this).attr('data-removed'), qty });
+		});
+		if (bad) return { error: __('Enter a valid Pick Qty for the restored product {0}.', [bad]) };
+		return { header: c.header, items, restore };
+	};
+	// A controlled Pick List is changed or cancelled only through a request (Batch Code stays
+	// directly editable, spec 5.9); the server refuses the direct edits anyway.
+	page.apply_request_lock = function(ctx) {
+		if (!ctx || !ctx.stage || ctx.stage === 'Existing Workflow') return;
+		const msg = __('This order is locked because the Accounts Format Report has been downloaded. Kindly raise a Change or Cancellation Request.');
+		if (page.btn_cancel_pl) page.btn_cancel_pl.hide();
+		if (page.btn_edit_after_submit) page.btn_edit_after_submit.hide();
+		['custom_po_no', 'custom_transporter', 'custom_gate', 'custom_dispatch_date'].forEach((fn) => {
+			page.main.find(`[data-fieldname="${fn}"]`).prop('readonly', true).attr('title', msg);
+		});
+		const $tables = page.main.find('#tables-container');
+		$tables.find('.qty-input, .box-input').prop('readonly', true).attr({ tabindex: '-1', title: msg });
+		$tables.find('.row-remove-btn, .row-split-btn').hide();
+		page.main.find('#removed-items-section .btn-restore-removed').hide();
+	};
+
 	/** The row's Batch / MRP, flagged red when its MRP is not the order line's. */
 	page.paint_lot = function (tr) {
 		const $cell = tr.find('.lot-cell');

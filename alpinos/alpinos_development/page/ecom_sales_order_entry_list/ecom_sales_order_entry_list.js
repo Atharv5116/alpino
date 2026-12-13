@@ -127,6 +127,12 @@ var EcomSalesOrderListPage = class {
 			this.download_orders_with_invoices()
 		);
 		if (this.btn_order_invoice) this.btn_order_invoice.hide();
+		// Change & Cancellation Requests (spec 7.11): approved cancellations awaiting the order's cancellation
+		if (window.alpinos && alpinos.order_requests && alpinos.order_requests.can_view_pending('Sales Order')) {
+			this.page.add_inner_button(__('Pending Cancellation'), () =>
+				alpinos.order_requests.open_pending_cancellations('Sales Order')
+			);
+		}
 		this._can_resync = ['Accounts User', 'Accounts Manager', 'System Manager']
 			.some((r) => (frappe.user_roles || []).includes(r));
 		if (this._can_resync) {
@@ -487,6 +493,8 @@ var EcomSalesOrderListPage = class {
 			const cells = this._columns.map((c) => `<td class="${c.cls || ''}">${c.render(d, helpers)}</td>`).join('');
 			tb.append(`<tr class="eso-list-row" data-name="${esc(d.name)}" style="cursor:pointer;"><td style="text-align:center;"><input type="checkbox" class="eso-list-row-select" data-name="${esc(d.name)}"></td>${cells}</tr>`);
 		});
+		// spec 9.4: rows whose documents may not be downloaded now (server flag downloads_blocked)
+		if (window.alpinos && alpinos.order_requests) alpinos.order_requests.note_download_rows(tb, rows, '.eso-list-row-select');
 		this.wrapper.find('.eso-list-select-all').prop('checked', false);
 		this.update_selection();
 	}
@@ -526,6 +534,10 @@ var EcomSalesOrderListPage = class {
 			if (this.btn_order_invoice) this.btn_order_invoice.hide();
 			if (this.btn_resync_invoices) this.btn_resync_invoices.hide();
 			if (this.page.clear_indicator) this.page.clear_indicator();
+		}
+		// spec 9.4: a selection of only restricted orders cannot be downloaded
+		if (window.alpinos && alpinos.order_requests) {
+			alpinos.order_requests.sync_bulk_downloads(checked, [this.btn_download_pdf, this.btn_order_invoice]);
 		}
 	}
 

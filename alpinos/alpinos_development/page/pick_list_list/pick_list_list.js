@@ -103,6 +103,12 @@ var PickListListPage = class {
 			);
 			if (this.btn_bulk_dn) this.btn_bulk_dn.hide();
 		}
+		// Change & Cancellation Requests (spec 7.11): approved cancellations awaiting Warehouse
+		if (window.alpinos && alpinos.order_requests && alpinos.order_requests.can_view_pending('Pick List')) {
+			this.page.add_inner_button(__('Pending Cancellation'), () =>
+				alpinos.order_requests.open_pending_cancellations('Pick List')
+			);
+		}
 	}
 
 	_bulk_result_message(res, noun) {
@@ -485,6 +491,8 @@ var PickListListPage = class {
 				<td><span class="indicator-pill ${status_color}">${esc(d.status)}</span></td>
 			</tr>`);
 		});
+		// spec 9.4: rows whose documents may not be downloaded now (server flag downloads_blocked)
+		if (window.alpinos && alpinos.order_requests) alpinos.order_requests.note_download_rows(tb, rows, '.pl-list-row-select');
 	}
 
 	update_pager() {
@@ -531,6 +539,10 @@ var PickListListPage = class {
 			if (this.btn_bulk_submit) this.btn_bulk_submit.hide();
 			if (this.btn_bulk_dn) this.btn_bulk_dn.hide();
 			if (this.page && this.page.clear_indicator) this.page.clear_indicator();
+		}
+		// spec 9.4: a selection of only restricted Pick Lists cannot be downloaded
+		if (window.alpinos && alpinos.order_requests) {
+			alpinos.order_requests.sync_bulk_downloads(checked_boxes, [this.btn_download_pdf]);
 		}
 	}
 
@@ -647,4 +659,6 @@ frappe.pages['pick_list_list'].on_page_show = function (wrapper) {
 	p._consume_so_route();
 	p.start = 0;
 	p.load_list();
+	// the Raven link /app/pick-list?pending_cancellation=1 opens the Pending Cancellation view
+	if (window.alpinos && alpinos.order_requests) alpinos.order_requests.consume_pending_route('Pick List');
 };

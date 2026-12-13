@@ -358,6 +358,18 @@ def mask_rows(rows, so_key="sales_order", pl_key=None, no_fields=("custom_invoic
 	return rows
 
 
+def mark_download_blocked(rows, doctype, so_key="sales_order", name_key="name"):
+	"""Set downloads_blocked on each list row (spec 9.4): only orders with an unresolved
+	request can block a download, so every other row is False without a lookup."""
+	if not rows:
+		return rows
+	touched = set(unresolved([r.get(so_key) for r in rows]))
+	for r in rows:
+		name = r.get(name_key)
+		r["downloads_blocked"] = bool(name and r.get(so_key) in touched and blocked("download", doctype, name))
+	return rows
+
+
 def mask_value(value, so, pl=None, user=None):
 	"""One invoice number for a non-Accounts user."""
 	if not value or is_accounts(user) or so not in _touched_orders([so]):
