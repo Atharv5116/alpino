@@ -14,7 +14,7 @@ from frappe.utils import cint, now_datetime
 from alpinos.order_requests import logs, notify
 from alpinos.order_requests import records as R
 from alpinos.order_requests.common import (
-	CANCELLATION, COMPLETED, DN, FAILED, NO_PERMISSION, PENDING_SO, PENDING_WAREHOUSE, PL, REQUEST, SO,
+	CANCELLATION, COMPLETED, DECISION_APPROVED, DN, FAILED, NO_PERMISSION, PENDING_SO, PENDING_WAREHOUSE, PL, REQUEST, SO,
 	can_execute_cancellation,
 )
 
@@ -230,7 +230,10 @@ def covering(doctype, name):
 
 def assert_executable(req, doctype, name, user=None):
 	"""spec 17.11: approved, the user's department, in scope, dependants first, not twice."""
-	if not req:
+	# the request may be named by the caller: it must itself be an approved cancellation, never a
+	# pending or rejected one
+	if not req or req.request_type != CANCELLATION or req.accounts_decision != DECISION_APPROVED \
+			or req.request_status not in (PENDING_WAREHOUSE, PENDING_SO, FAILED, COMPLETED):
 		raise Invalid(_("This document is not covered by an approved Cancellation Request."))
 	if not can_execute_cancellation(doctype, req.sales_order, user):
 		frappe.throw(NO_PERMISSION, frappe.PermissionError)
@@ -320,8 +323,8 @@ def mark_cancelled(req, doctype, name, retry=False):
 def _cancel(doctype, name, req):
 	frappe.flags.order_request_cancelling = (doctype, name, req.name)
 	try:
-		if doctype == DN and frappe.db.get_value(DN, name, "docstatus") == 0:
-			_cancel_draft_dn(name)
+		if doctype in (DN, PL) and cint(frappe.db.get_value(doctype, name, "docstatus")) == 0:
+			_cancel_draft(doctype, name)
 			return
 		doc = frappe.get_doc(doctype, name)
 		doc.flags.cancellation_reason = req.reason or req.name
@@ -337,19 +340,25 @@ def _cancel(doctype, name, req):
 		frappe.flags.order_request_cancelling = None
 
 
-def _cancel_draft_dn(name):
-	"""A Draft Delivery Note has nothing posted: it is closed as Cancelled without an LR No.
-	(spec 7.7.3) and keeps its record."""
-	from alpinos.workflow_engine import delivery_note_on_cancel
+def _cancel_draft(doctype, name):
+	"""A Draft has nothing posted and Frappe cannot cancel it: it is closed as Cancelled, keeps its
+	record, and releases what a cancelled one releases. A Draft Delivery Note needs no LR No. for
+	this (spec 7.7.3); a Draft Pick List is part of a whole-order cancellation (spec 7.5)."""
+	from alpinos import so_invoice_value, stock_reservation, workflow_engine
 
-	doc = frappe.get_doc(DN, name)
-	frappe.db.set_value(DN, name, "docstatus", 2, update_modified=True)
+	doc = frappe.get_doc(doctype, name)
+	frappe.db.set_value(doctype, name, "docstatus", 2, update_modified=True)
 	for table in doc.meta.get_table_fields():
-		frappe.db.sql(f"UPDATE `tab{table.options}` SET docstatus = 2 WHERE parent = %s AND parenttype = %s", (name, DN))
-	if frappe.get_meta(DN).has_field("status"):
-		frappe.db.set_value(DN, name, "status", "Cancelled", update_modified=False)
+		frappe.db.sql(f"UPDATE `tab{table.options}` SET docstatus = 2 WHERE parent = %s AND parenttype = %s", (name, doctype))
+	if doc.meta.has_field("status"):
+		frappe.db.set_value(doctype, name, "status", "Cancelled", update_modified=False)
 	doc.docstatus = 2
-	delivery_note_on_cancel(doc)
+	if doctype == DN:
+		workflow_engine.delivery_note_on_cancel(doc)
+	else:
+		workflow_engine.pick_list_on_cancel(doc)
+		stock_reservation.release_for_cancelled_pick_list(doc)
+		so_invoice_value.refresh_from_pick_list(doc)
 
 
 def document_cancelled(doc, method=None):

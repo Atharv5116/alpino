@@ -1033,6 +1033,8 @@ def create_delivery_note_from_pick_list(pick_list_name):
 				dn.append("custom_dispatch_to", {"dispatch_to_address": dispatch_to})
 
 		dn.flags.ignore_mandatory = True
+		# still part of making the note: checked as a creation, not as an edit of a locked note
+		dn.flags.order_request_creating = True
 		dn.save(ignore_permissions=True)
 		frappe.db.commit()
 	finally:

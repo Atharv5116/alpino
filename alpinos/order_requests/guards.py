@@ -179,9 +179,12 @@ def pick_list_before_update_after_submit(doc, method=None):
 def assert_pick_list_page_save(name, header, items):
 	"""The Pick List page writes straight to the database (no document hook sees it): the same
 	checks, on what it is about to write."""
+	doc = frappe.get_doc(PL, name)
+	if cint(doc.docstatus) == 2:
+		# spec 9.9: refused before anything is written, not by the submit that follows
+		frappe.throw(_("This Pick List is cancelled and can no longer be changed."), title=_("Action Restricted"))
 	if _bypass():
 		return
-	doc = frappe.get_doc(PL, name)
 	header = header or {}
 	modify = any(
 		f in header and _norm(f, header.get(f)) != _norm(f, doc.get(f)) for f in PL_HEAD
@@ -222,7 +225,7 @@ def delivery_note_validate(doc, method=None):
 	_unmask(doc)
 	if _bypass() or cint(doc.get("is_return")):
 		return
-	if doc.is_new() or not frappe.db.exists(DN, doc.name):
+	if doc.is_new() or doc.flags.get("order_request_creating") or not frappe.db.exists(DN, doc.name):
 		pl = _dn_pick_list(doc)
 		if pl:
 			_check("create_dn", PL, pl)

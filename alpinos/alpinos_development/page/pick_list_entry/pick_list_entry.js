@@ -287,6 +287,12 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 			} else {
 				$dnBtn.text('Create Delivery Note').show();
 			}
+		} else if (cint(data.docstatus) === 2) {
+			// cancelled: history only (Change & Cancellation spec 9.9)
+			page.clear_primary_action();
+			$draftBtn.hide();
+			$saveDraftUpdate.hide();
+			$dnBtn.hide();
 		} else {
 			$dnBtn.hide();
 			// during picking (Start Picking done, Stop Picking not yet) Submit is hidden until Submission Pending
@@ -341,7 +347,7 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 		const _isPLUser = _roles.includes('PL User') &&
 			!_roles.some((r) => ['Warehouse Admin', 'Warehouse Manager', 'System Manager', 'DN Manager'].includes(r));
 		const pickingStarted = cint(data.custom_picking_started);
-		const isSubmitted = data.docstatus === 1;
+		const isSubmitted = cint(data.docstatus) > 0; // submitted or cancelled: not editable
 		// editable only when not submitted AND (not a PL User, or the PL User has clicked Start Picking)
 		const itemsLocked = isSubmitted || (_isPLUser && !pickingStarted);
 
@@ -349,13 +355,12 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 		['custom_po_no', 'custom_transporter', 'custom_gate'].forEach((fn) => {
 			page.main.find(`[data-fieldname="${fn}"]`).prop('readonly', lockHeader);
 		});
-		if (isSubmitted) {
-			['custom_actual_box', 'custom_sample_box', 'custom_dispatch_date'].forEach((fn) => {
-				page.main.find(`[data-fieldname="${fn}"]`).prop('readonly', true);
-			});
-			page.main.find('[data-fieldname="custom_assigned_to"]').prop('disabled', true);
-			page.main.find('[data-fieldname="custom_qc_attended_by"]').prop('disabled', true);
-		}
+		// set both ways: the page is reused, so a Draft opened after this one must be open again
+		['custom_actual_box', 'custom_sample_box', 'custom_dispatch_date'].forEach((fn) => {
+			page.main.find(`[data-fieldname="${fn}"]`).prop('readonly', isSubmitted);
+		});
+		page.main.find('[data-fieldname="custom_assigned_to"]').prop('disabled', isSubmitted);
+		page.main.find('[data-fieldname="custom_qc_attended_by"]').prop('disabled', isSubmitted);
 
 		let container = page.main.find('#tables-container');
 		container.empty();
@@ -439,7 +444,7 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 					<td><input type="date" class="form-control input-sm exp-input" value="${row.custom_expiry_date || ''}" min="2000-01-01" max="9999-12-31" ${batch_lock}></td>
 					<td><input type="text" class="form-control input-sm remark-input" value="${row.custom_remark || ''}" ${batch_readonly}></td>
 					<td class="row-actions-cell">
-						${data.docstatus !== 1 ? `
+						${!cint(data.docstatus) ? `
 							<button type="button" class="alpinos-row-icon-btn row-split-btn" aria-label="Split row" title="Split this row across multiple batches">
 								<i class="fa fa-code-fork"></i>
 							</button>

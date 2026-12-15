@@ -984,3 +984,91 @@ def _run():
 		out = afr.initialise_history(dry_run=True)
 		_assert(isinstance(out, dict), out)
 	check("16.1 History initialisation runs (dry run)", history)
+
+	# ─── 17. the everyday flow after the download: the report is downloaded before the Delivery
+	# Note exists, and the rest of the dispatch goes on without a request (spec 2, 9.3) ───
+	def dn_after_download():
+		from alpinos.alpinos_development.page.delivery_note_entry.delivery_note_entry import (
+			save_delivery_note_data,
+			submit_delivery_note,
+		)
+		from alpinos.pick_list_api import create_delivery_note_from_pick_list
+
+		G = F.G = _order(dn=None)
+		_download(G.so, G.pl)
+		G.dn = as_(F.wh, create_delivery_note_from_pick_list, G.pl)
+		row = frappe.db.get_value("Delivery Note", G.dn, ["docstatus", "custom_transporter_name", "vehicle_no", "custom_sales_order_id"], as_dict=True)
+		_assert(row.docstatus == 0 and row.custom_transporter_name == "ECOMTEST Transport" and row.vehicle_no
+			and row.custom_sales_order_id == G.so, row)
+		refused(lambda: as_(F.wh, save_delivery_note_data, G.dn, {"custom_transporter_name": "Other Transport"}), "locked")
+		d = frappe.get_doc("Delivery Note", G.dn)
+		header = {"custom_lr_gr_no": "LR-AFTER-1", "custom_transporter_name": d.custom_transporter_name,
+			"custom_dispatch_date": str(d.custom_dispatch_date)[:10], "custom_dispatch_from": d.custom_dispatch_from}
+		as_(F.wh, save_delivery_note_data, G.dn, header)
+		as_(F.wh, submit_delivery_note, G.dn, header)
+		_assert(frappe.db.get_value("Delivery Note", G.dn, ["docstatus", "custom_lr_gr_no"]) == (1, "LR-AFTER-1"))
+	check("17.1 After the download: Delivery Note made, LR No. entered and submitted; its Transporter stays locked", dn_after_download)
+
+	def bulk_dn_and_lr_sheet():
+		import io
+		import os
+
+		import openpyxl
+
+		from alpinos import bulk_dispatch
+		from alpinos.alpinos_development.page.delivery_note_entry.delivery_note_entry import upload_lr_excel
+
+		H1, H2 = _order(dn=None), _order(dn=None)
+		for o in (H1, H2):
+			_download(o.so, o.pl)
+		out = as_(F.wh, bulk_dispatch.bulk_create_delivery_notes, frappe.as_json([H1.pl, H2.pl]))
+		notes = {o.pl: frappe.db.get_value("Delivery Note Item", {"against_pick_list": o.pl, "docstatus": 0}, "parent") for o in (H1, H2)}
+		_assert(all(notes.values()), (out, notes))
+		wb = openpyxl.Workbook()
+		wb.active.append(["Sales Order ID", "Customer", "Dispatch Date", "LR No."])
+		wb.active.append([H1.so, "x", None, "LR-SHEET-1"])
+		buf = io.BytesIO()
+		wb.save(buf)
+		file = frappe.get_doc({"doctype": "File", "file_name": f"lr-{F.tag}.xlsx", "is_private": 1, "content": buf.getvalue()})
+		file.flags.ignore_permissions = True
+		file.insert()
+		try:
+			res = as_(F.wh, upload_lr_excel, file.file_url)
+		finally:
+			path = file.get_full_path()
+			if os.path.exists(path):
+				os.remove(path)
+		_assert(res["updated"] == 1 and not res["failed"], res)
+		_assert(frappe.db.get_value("Delivery Note", notes[H1.pl], ["docstatus", "custom_lr_gr_no"]) == (1, "LR-SHEET-1"))
+	check("17.2 After the download: Bulk Delivery Notes and the LR sheet work", bulk_dn_and_lr_sheet)
+
+	def next_part_after_download():
+		from alpinos import e2e_ecom_test as E
+		from alpinos.alpinos_development.page.pick_list_entry.pick_list_entry import (
+			create_pick_list_as_draft,
+			save_pick_list_keep_draft,
+		)
+		from alpinos.pick_list_api import create_delivery_note_from_pick_list
+		from alpinos.sales_order_api import get_pick_list_mapping_data
+
+		f = F.f
+		it1, it2 = f["items"]
+		so = E._mk_ecom_so(f, f["cust_partial"], f"PO-{F.tag}-{frappe.generate_hash(length=4)}", [(it1, 30, 100, 10), (it2, 20, 50, 20)])
+		pl1 = E._mk_pl(so, f, {it1: 20, it2: 20}, short_action="Partial", reason="Stock Shortage",
+			future_date=frappe.utils.add_days(frappe.utils.today(), 2))
+		pl1 = pl1.get("name") if isinstance(pl1, dict) else pl1
+		_download(so, pl1)
+		_assert(as_(F.wh, create_delivery_note_from_pick_list, pl1))
+		m = get_pick_list_mapping_data(so, remaining_only=1)
+		rows = [{"name": l.get("name"), "item_code": it1, "qty": 10, "custom_source_table": "Items"}
+			for l in m["locations"] if l.get("item_code") == it1]
+		head = {"custom_dispatch_date": frappe.utils.add_days(frappe.utils.today(), 4), "custom_transporter": "ECOMTEST Transport",
+			"custom_po_no": "ECOMTEST-PO", "custom_qc_attended_by": F.wh}
+		pl2 = as_(F.wh, create_pick_list_as_draft, so, frappe.as_json(head), frappe.as_json(rows), None, 1)
+		pl2 = pl2.get("name") if isinstance(pl2, dict) else pl2
+		# the new Pick List was in no report: edited and submitted as before, no request
+		as_(F.wh, save_pick_list_keep_draft, pl2, frappe.as_json(dict(head, custom_transporter="Second Transport")), "[]")
+		_assert(frappe.db.get_value("Pick List", pl2, "custom_transporter") == "Second Transport")
+		as_(F.wh, lambda: frappe.get_doc("Pick List", pl2).submit())
+		_assert(as_(F.wh, create_delivery_note_from_pick_list, pl2) and frappe.db.get_value("Pick List", pl2, "docstatus") == 1)
+	check("17.3 After the download of the first part: the next Pick List is made, edited, submitted and noted freely", next_part_after_download)
