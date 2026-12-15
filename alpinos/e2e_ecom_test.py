@@ -247,6 +247,7 @@ def _mk_dn(pl):
 
 def run():
 	frappe.flags.in_test = False
+	frappe.flags.alerts_now = True  # deliver at the commit; no worker runs here
 	tag = frappe.generate_hash(length=5).upper()
 	print(f"\n=== ECOM E2E TEST (tag {tag}) on site {frappe.local.site} ===\n")
 	f = _fixtures(tag)

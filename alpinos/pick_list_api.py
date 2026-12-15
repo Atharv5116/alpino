@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
+from alpinos.save_safety import raise_if_undone
+
 
 def _link_family_addresses_to_customer(dn):
 	"""Add the DN's customer to a family-shared Address so validate_party_address passes."""
@@ -127,7 +129,8 @@ def _ensure_batch_exists(item_code, batch_name, mfg_date=None, expiry_date=None)
 		batch.flags.ignore_mandatory = True
 		batch.insert()
 		return batch.name
-	except Exception:
+	except Exception as e:
+		raise_if_undone(e)
 		frappe.log_error(
 			frappe.get_traceback(),
 			f"alpinos auto-create Batch failed: {batch_name} / {item_code}",

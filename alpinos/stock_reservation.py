@@ -3,6 +3,8 @@
 import frappe
 from frappe.utils import flt
 
+from alpinos.save_safety import raise_if_undone
+
 
 def enable_stock_reservation():
 	"""Turn on native stock reservation site-wide. Idempotent; run on migrate."""
@@ -71,7 +73,8 @@ def reserve_for_pick_list(doc, method=None):
 				from_voucher_type="Pick List",
 				notify=False,
 			)
-		except Exception:
+		except Exception as e:
+			raise_if_undone(e)
 			frappe.log_error(title="Stock reservation failed for Pick List {0}".format(doc.name))
 
 
@@ -87,7 +90,8 @@ def release_pick_list_reservation(pick_list):
 		cancel_stock_reservation_entries(
 			from_voucher_type="Pick List", from_voucher_no=pick_list, notify=False
 		)
-	except Exception:
+	except Exception as e:
+		raise_if_undone(e)
 		frappe.log_error(title="Release reservation failed for Pick List {0}".format(pick_list))
 
 

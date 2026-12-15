@@ -20,6 +20,8 @@ by separate stock ledger entries.
 import frappe
 from frappe.utils import flt, getdate, now_datetime, today
 
+from alpinos.save_safety import raise_if_undone
+
 
 # --- SO / PL status vocab ---------------------------------------------------
 
@@ -715,7 +717,8 @@ def mark_sticker_printed(pick_list):
 def _notify(fn):
 	try:
 		fn()
-	except Exception:
+	except Exception as e:
+		raise_if_undone(e)
 		frappe.log_error(title="Workflow notification failed", message=frappe.get_traceback())
 
 

@@ -18,6 +18,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
 from alpinos.ecom_sales_order_custom_fields import CHANNEL_ECOM, is_modern_trade
+from alpinos.save_safety import raise_if_undone
 from alpinos.sales_order_api import (
 	_parse_so_entry_args,
 	_apply_only_invoice,
@@ -323,7 +324,8 @@ def _write_back_addresses_to_buyer(so):
 		try:
 			frappe.db.savepoint("eso_addr_writeback")
 			obm.save()
-		except Exception:
+		except Exception as e:
+			raise_if_undone(e)
 			frappe.db.rollback(save_point="eso_addr_writeback")
 			frappe.log_error(frappe.get_traceback(), "E-com SO buyer address write-back skipped")
 

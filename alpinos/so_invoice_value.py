@@ -9,6 +9,8 @@ Pick List shows a number instead of 0. Blank only while nothing is picked or dis
 import frappe
 from frappe.utils import flt
 
+from alpinos.save_safety import raise_if_undone
+
 
 def _dispatched_value(sales_order):
 	"""GST-inclusive value of what submitted Delivery Notes shipped, at the ORDER's rates.
@@ -219,7 +221,8 @@ def refresh_from_delivery_note(doc, method=None):
 			continue
 		try:
 			refresh_for_sales_order(so)
-		except Exception:
+		except Exception as e:
+			raise_if_undone(e)
 			frappe.log_error(
 				title="Total Invoice Value refresh failed for {0}".format(so),
 				message=frappe.get_traceback(),
@@ -227,7 +230,8 @@ def refresh_from_delivery_note(doc, method=None):
 	# The dispatch row reads from the same note, so it moves on the same events.
 	try:
 		refresh_post_dispatch_for_delivery_note(doc.name)
-	except Exception:
+	except Exception as e:
+		raise_if_undone(e)
 		frappe.log_error(
 			title="Post Dispatch invoice value refresh failed for {0}".format(doc.name),
 			message=frappe.get_traceback(),
@@ -247,7 +251,8 @@ def refresh_from_pick_list(doc, method=None):
 			continue
 		try:
 			refresh_for_sales_order(so)
-		except Exception:
+		except Exception as e:
+			raise_if_undone(e)
 			frappe.log_error(
 				title="Total Invoice Value refresh failed for {0}".format(so),
 				message=frappe.get_traceback(),

@@ -429,6 +429,7 @@ doc_events = {
 		"after_insert": [
 			"alpinos.workflow_engine.pick_list_after_insert",
 			"alpinos.stock_reservation.reserve_for_pick_list",
+			"alpinos.save_safety.check_saved",
 		],
 		"on_update": [
 			"alpinos.workflow_engine.pick_list_on_update",
@@ -441,6 +442,7 @@ doc_events = {
 			"alpinos.so_invoice_value.refresh_from_pick_list",
 			# Changes(HP) #110: when it was submitted (Accounts Format Report)
 			"alpinos.afr_export.pick_list_on_submit",
+			"alpinos.save_safety.check_saved",
 		],
 		"on_update_after_submit": [
 			"alpinos.after_submit_sync.pick_list_on_update_after_submit",
@@ -451,6 +453,7 @@ doc_events = {
 			"alpinos.workflow_engine.pick_list_on_cancel",
 			"alpinos.stock_reservation.release_for_cancelled_pick_list",
 			"alpinos.so_invoice_value.refresh_from_pick_list",
+			"alpinos.save_safety.check_saved",
 		],
 	},
 	"Delivery Note": {
@@ -465,11 +468,12 @@ doc_events = {
 			"alpinos.partial_dispatch.validate_delivery_note_partial",
 			"alpinos.partial_po_ref.keep_part_invoice_no",
 		],
-		"after_insert": "alpinos.workflow_engine.delivery_note_after_insert",
+		"after_insert": ["alpinos.workflow_engine.delivery_note_after_insert", "alpinos.save_safety.check_saved"],
 		"on_submit": [
 			"alpinos.workflow_engine.delivery_note_on_submit",
 			"alpinos.stock_reservation.release_leftover_after_delivery_note",
 			"alpinos.so_invoice_value.refresh_from_delivery_note",
+			"alpinos.save_safety.check_saved",
 		],
 		"on_update": [
 			"alpinos.after_submit_sync.delivery_note_on_update_draft",
@@ -483,6 +487,7 @@ doc_events = {
 		"on_cancel": [
 			"alpinos.workflow_engine.delivery_note_on_cancel",
 			"alpinos.so_invoice_value.refresh_from_delivery_note",
+			"alpinos.save_safety.check_saved",
 		],
 	},
 	"Batch": {
@@ -513,9 +518,11 @@ doc_events = {
 			"alpinos.workflow_engine.sales_order_validate",
 			"alpinos.qty_flow.sales_order_qty_remarks",
 		],
-		"on_submit": "alpinos.workflow_engine.sales_order_on_submit",
+		# check_saved is last in each list: a save the database undid is never reported as done
+		"after_insert": "alpinos.save_safety.check_saved",
+		"on_submit": ["alpinos.workflow_engine.sales_order_on_submit", "alpinos.save_safety.check_saved"],
 		"before_cancel": "alpinos.workflow_engine.sales_order_before_cancel",
-		"on_cancel": "alpinos.workflow_engine.sales_order_on_cancel",
+		"on_cancel": ["alpinos.workflow_engine.sales_order_on_cancel", "alpinos.save_safety.check_saved"],
 		"before_update_after_submit": "alpinos.ecom_sales_order_api.validate_po_expiry_terminal_lock",
 	},
 	"Employee Onboarding": {

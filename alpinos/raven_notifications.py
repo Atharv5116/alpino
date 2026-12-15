@@ -2,6 +2,8 @@
 
 import frappe
 
+from alpinos.save_safety import alert_after_save
+
 
 def _raven_installed():
 	return bool(frappe.db.exists("DocType", "Raven Message"))
@@ -141,18 +143,12 @@ def _stage_icon(state):
 
 
 def _send_dm(bot, user, text, doc=None):
-	"""DM one user as the bot; silent no-op on failure."""
+	"""DM one user as the bot, once the save this is part of is committed (see save_safety)."""
 	if not (bot and user):
 		return
-	try:
-		bot.send_direct_message(
-			user,
-			text=text,
-			link_doctype=doc.doctype if doc is not None else None,
-			link_document=doc.name if doc is not None else None,
-		)
-	except Exception:
-		frappe.log_error(frappe.get_traceback(), "Raven approval DM")
+	alert_after_save(
+		[user], text, doc.doctype if doc is not None else None, doc.name if doc is not None else None, bell=False
+	)
 
 
 def _notify_stage(label, doc, state, detail=""):

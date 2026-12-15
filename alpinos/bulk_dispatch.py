@@ -21,6 +21,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from alpinos.save_safety import alert_mark, drop_alerts_after, raise_if_undone
+
 #: Who may run a bulk action. System Manager is included because it administers the queue.
 BULK_ROLES = {"Warehouse Admin", "Warehouse Manager", "System Manager"}
 
@@ -55,15 +57,20 @@ def _run_each(names, worker):
 	for name in names:
 		savepoint = f"bulk_{abs(hash(name)) % 10**8}"
 		frappe.db.savepoint(savepoint)
+		alerts = alert_mark()
 		try:
 			outcome = worker(name)
 			if outcome.get("skipped"):
 				frappe.db.rollback(save_point=savepoint)
+				drop_alerts_after(alerts)
 				skipped.append({"name": name, "reason": outcome["skipped"]})
 			else:
 				done.append({"name": name, **{k: v for k, v in outcome.items() if k != "skipped"}})
 		except Exception as e:
+			# the records before this one are undone as well, so none may be reported as done
+			raise_if_undone(e)
 			frappe.db.rollback(save_point=savepoint)
+			drop_alerts_after(alerts)
 			failed.append({"name": name, "error": f"{type(e).__name__}: {e}"})
 			frappe.log_error(frappe.get_traceback(), f"Bulk dispatch failed for {name}")
 	# One commit for the batch. Each record already stands or falls on its own savepoint,

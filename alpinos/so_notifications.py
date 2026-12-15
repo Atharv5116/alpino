@@ -4,6 +4,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, getdate, now_datetime, today
 
+from alpinos.save_safety import alert_after_save, raise_if_undone
+
 # Role groups (BRD recipients). ECOM role names are the ones seeded by the e-com setup.
 WAREHOUSE = ["Warehouse Admin", "Warehouse Manager"]
 SALES = ["Sales Admin", "Sales Manager"]
@@ -36,40 +38,23 @@ def _role_users(roles):
 
 
 def _send(recipients, subject, doctype=None, docname=None, doc=None, priority="medium"):
-	"""Create an in-app Notification Log per recipient (+ Raven DM if available)."""
+	"""In-app Notification Log per recipient (+ Raven DM if available), sent by a background
+	job once the save this is part of is committed (see save_safety)."""
 	users = [u for u in dict.fromkeys(recipients or []) if u and u not in ("Administrator", "Guest")]
 	if not users:
 		return
 	subject = f"{_PRIORITY_ICON.get(priority, '')} {subject}".strip()
 	dt = doctype or (doc.doctype if doc else None) or ""
 	dn = docname or (doc.name if doc else None) or ""
-	for u in users:
-		try:
-			frappe.get_doc({
-				"doctype": "Notification Log",
-				"for_user": u,
-				"subject": subject,
-				"type": "Alert",
-				"document_type": dt,
-				"document_name": dn,
-			}).insert(ignore_permissions=True)
-		except Exception:
-			frappe.log_error(title="SO notification (bell) failed", message=frappe.get_traceback())
-	try:
-		from alpinos.raven_notifications import _get_bot, _send_dm
-		bot = _get_bot()
-		if bot:
-			for u in users:
-				_send_dm(bot, u, subject, doc)
-	except Exception:
-		pass
+	alert_after_save(users, subject, dt, dn, raven_link=bool(doc))
 
 
 def safe(fn):
-	"""Run a notification callable, swallowing/logging any error."""
+	"""Run a notification callable, logging any error that leaves the save intact."""
 	try:
 		fn()
-	except Exception:
+	except Exception as e:
+		raise_if_undone(e)
 		frappe.log_error(title="SO notification failed", message=frappe.get_traceback())
 
 

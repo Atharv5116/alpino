@@ -5,6 +5,8 @@ from frappe import _
 from frappe.utils import cint, flt, getdate
 from math import ceil, floor
 
+from alpinos.save_safety import raise_if_undone
+
 
 DEFAULT_SO_COMPANY = "Alpino Health Foods Pvt. Ltd."
 
@@ -198,6 +200,7 @@ def _ensure_gst_setup_for_company(company):
 
 		_setup_for_company(company)
 	except Exception as e:
+		raise_if_undone(e)
 		_so_tax_logger().warning("[tax_setup] bootstrap failed company=%s err=%s", company, e)
 
 
