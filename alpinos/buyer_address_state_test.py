@@ -268,6 +268,47 @@ def _order_save_cases():
 
 	check("saving the Buyer Master form itself still asks for the State", master_form_still_strict)
 
+	_customer_address_case(so, master, item, save, margin_of)
+
+
+def _customer_address_case(so, master, item, save, margin_of):
+	"""Live, SOR-2627-06985: the State was missing on the Customer's own primary Address, not on a
+	Buyer Master row. The write-back saved the Customer too, and that re-saves this Address."""
+	addr = frappe.db.get_value("Customer", so.customer, "customer_primary_address") or frappe.get_all(
+		"Address", {"link_doctype": "Customer", "link_name": so.customer}, pluck="name")[0]
+	frappe.db.set_value("Customer", so.customer, "customer_primary_address", addr, update_modified=False)
+	frappe.db.set_value("Address", addr, {"state": None, "is_primary_address": 0}, update_modified=False)
+	frappe.db.delete("Buyer Address", {"parent": master, "site_name": ["like", TAG + "%"]})
+	frappe.db.delete(_margin_doctype(), {"parent": master, "sku": item["item_code"]})
+	frappe.clear_document_cache("Buyer Master", master)
+	frappe.clear_document_cache("Customer", so.customer)
+	frappe.clear_document_cache("Address", addr)
+	cust_before = frappe.db.get_value("Customer", so.customer, "modified")
+
+	def customer_save_refused():
+		err = refused(lambda: frappe.get_doc("Customer", so.customer).save())
+		_assert("State is a required field for Indian Address" in err, f"fixture: Customer saved, {err!r}")
+
+	check("fixture: this Customer's primary Address has no State and India Compliance refuses it", customer_save_refused)
+
+	def saves(fn_name, **kw):
+		def go():
+			frappe.db.delete(_margin_doctype(), {"parent": master, "sku": item["item_code"]})
+			frappe.clear_document_cache("Buyer Master", master)
+			r = save(fn_name, **kw)
+			_assert(r and r.get("name"), str(r))
+			_assert(frappe.utils.flt(margin_of(item["item_code"])) == item["flat_discount"], "discount not written back")
+		return go
+
+	check("Update Sales Order saves although the Customer's primary Address has no State", saves("update_sales_order", name=so.name))
+	check("Create Sales Order saves although the Customer's primary Address has no State", saves("create_sales_order", po_no=f"{TAG}-PO"))
+
+	def party_untouched():
+		_assert(frappe.db.get_value("Customer", so.customer, "modified") == cust_before, "Customer was re-saved by the order")
+		_assert(not frappe.db.get_value("Address", addr, "state"), "Address changed by the order")
+
+	check("the order save changes neither the Customer nor its Address", party_untouched)
+
 
 def _margin_doctype():
 	return frappe.get_meta("Buyer Master").get_field("margins").options
