@@ -7,6 +7,10 @@ State on any of them stopped the load, and the message never said which row.
 
 Now that row is skipped, one orange alert names its Buyer Master and site, and every other
 address loads. Saving that Buyer Master itself still refuses the row.
+
+16 Dec 2026: the same popup on "Update Sales Order" (SOR-2627-06985). A line whose discount %
+differs from the Buyer Master is written back to it, and that save re-created the buyer's
+addresses the strict way. The write-back now leaves addresses alone.
 TEST sites only; everything is rolled back.
 
 Run:  ../env/bin/python ~/alpinos-wt/mrp_work/run.py <site> alpinos.buyer_address_state_test.run
@@ -186,3 +190,84 @@ def _cases():
 			"alert still shown after the fix")
 
 	check("once the State is filled the row loads and no alert shows", fixed_row_loads_quietly)
+
+	_order_save_cases()
+
+
+def _order_save_cases():
+	"""Saving an order must not fail because of an address row on the buyer's master."""
+	from alpinos import sales_order_api as A
+
+	so = frappe.db.sql(
+		"""SELECT so.name, so.customer, bm.name AS master FROM `tabSales Order` so
+		INNER JOIN `tabBuyer Master` bm ON bm.customer = so.customer
+		WHERE so.docstatus = 0 AND so.customer LIKE %s
+			AND EXISTS (SELECT 1 FROM `tabSales Order Item` i WHERE i.parent = so.name AND i.custom_flat_discount > 1)
+		ORDER BY so.creation DESC LIMIT 1""",
+		(PARENT + "%",), as_dict=True,
+	)
+	if not so:
+		R.append(("FAIL", "fixture: a draft Reliance order with a discount", ""))
+		return
+	so = so[0]
+	master = frappe.db.get_value("Buyer Master", {"customer": so.customer}, "name")
+	line = f"{TAG} order save no state"
+	_add_row(master, site_name=f"{TAG} SITE C", address_line=line, city="Gurgaon", pincode="122001")
+	frappe.clear_document_cache("Buyer Master", master)
+	p = A.get_so_entry_payload(so.name)
+	item = next(i for i in p["items"] if i["flat_discount"] > 1)
+	# the names sales_order_entry.js sends on save
+	for i in p["items"]:
+		i.update(custom_box=i["box"], custom_customer_mrp=i["mrp"], custom_gst_percent=i["gst_percent"],
+			custom_flat_discount=i["flat_discount"], custom_offer=i["offer"], custom_additional_discount=i["additional_discount"])
+
+	def margin_of(code):
+		return frappe.db.get_value(_margin_doctype(), {"parent": master, "sku": code}, "margin_percent")
+
+	# the master holds another discount for this item, so the order's value is written back
+	frappe.db.delete(_margin_doctype(), {"parent": master, "sku": item["item_code"]})
+	frappe.clear_document_cache("Buyer Master", master)
+	from alpinos.dispatch_date_utils import get_default_dispatch_date
+
+	dispatch = str(get_default_dispatch_date()["date"])
+
+	def save(fn_name, **kw):
+		return getattr(A, fn_name)(
+			customer=p["customer"], order_type=p["order_type"],
+			company=frappe.db.get_value("Sales Order", so.name, "company"),
+			items=frappe.as_json(p["items"]), cash_discount=p["custom_cash_discount"],
+			delivery_date=dispatch, dispatch_date=dispatch,
+			billing_address=p["billing_address"], shipping_address=p["shipping_address"],
+			taxes_and_charges=p["taxes_and_charges"], site_name=p["site_name"], **kw,
+		)
+
+	def update_saves():
+		_assert(frappe.utils.flt(margin_of(item["item_code"])) != item["flat_discount"], "fixture: margin already equal")
+		frappe.clear_messages()
+		before = frappe.db.get_value("Sales Order", so.name, "modified")
+		r = save("update_sales_order", name=so.name, po_no=p["po_no"])
+		_assert(r["name"] == so.name, str(r))
+		_assert(frappe.db.get_value("Sales Order", so.name, "modified") != before, "order not saved")
+
+	check("Update Sales Order saves with a changed discount although the buyer has a no-State row", update_saves)
+
+	def margin_written():
+		_assert(frappe.utils.flt(margin_of(item["item_code"])) == item["flat_discount"],
+			f"{margin_of(item['item_code'])} != {item['flat_discount']}")
+
+	check("the changed discount still reaches the Buyer Master", margin_written)
+
+	def no_address_made():
+		_assert(not _addresses_with_line(line), "Address created for the no-State row")
+
+	check("the order save makes no Address for the bad row", no_address_made)
+
+	def master_form_still_strict():
+		err = refused(lambda: frappe.get_doc("Buyer Master", master).save())
+		_assert("state" in err.lower(), err or "Buyer Master saved with a no-State row")
+
+	check("saving the Buyer Master form itself still asks for the State", master_form_still_strict)
+
+
+def _margin_doctype():
+	return frappe.get_meta("Buyer Master").get_field("margins").options
