@@ -2012,8 +2012,8 @@ def update_offline_buyer_margin_if_changed(customer, item_code, new_margin, mrp=
 		# Background margin sync during SO creation — must not trip mandatory
 		# fields (e.g. Channel) missing on legacy Buyer Master rows.
 		doc.flags.ignore_mandatory = True
-		# Only a margin moved. Re-creating the buyer's Addresses here let one address row
-		# India Compliance refuses (no State) stop the Sales Order from being saved.
+		# Only a margin moved: leave the buyer's Customer, Addresses and Contact alone. Saving
+		# them here let one address India Compliance refuses (no State) stop the Sales Order.
 		doc.flags.skip_party_sync = True
 		doc.save()
 

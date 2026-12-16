@@ -230,7 +230,10 @@ class BuyerMaster(Document):
 		# duplicate buyers (GSTIN / PAN / overseas name), GSTIN state code, contact formats
 		buyer_rules.validate(self)
 
-		_ensure_customer_for_obm(self)
+		# A Sales Order writing back a margin must not save the Customer either: that re-saves
+		# its primary Address, which India Compliance refuses when it has no State.
+		if not self.flags.skip_party_sync:
+			_ensure_customer_for_obm(self)
 
 	def _set_search_alias(self):
 		"""The business name in the spellings people type (Changes(HP) #50).
