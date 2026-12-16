@@ -356,7 +356,10 @@ class BuyerMaster(Document):
 			frappe.db.commit()
 
 	def on_update(self):
-		# Create/refresh the Customer's Address + Contact on every save (idempotent).
+		# Create/refresh the Customer's Address + Contact on every save (idempotent), except
+		# when a Sales Order only writes back a margin (update_offline_buyer_margin_if_changed).
+		if self.flags.skip_party_sync:
+			return
 		from alpinos.sales_order_offline_buyer import sync_obm_to_customer_party
 
 		sync_obm_to_customer_party(self)
