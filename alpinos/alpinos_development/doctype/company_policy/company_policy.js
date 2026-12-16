@@ -198,9 +198,13 @@ const cp = {
 			return;
 		}
 		const date = cp.date(s.effective_from);
+		// Before the one-time Initial Rollout (9) a published policy reaches nobody.
+		const waits_for_rollout = s.show_to_employees && !s.rollout_done;
 		const lines = [];
 		lines.push(__("<b>{0}</b> will be published as version <b>{1}</b>.", [cp.esc(s.policy_name), s.next_version]));
-		if (s.effective_now) {
+		if (s.effective_now && waits_for_rollout) {
+			lines.push(__("It is effective from {0} and is meant for <b>{1}</b> employees.", [date, s.count]));
+		} else if (s.effective_now) {
 			lines.push(__("It is effective from {0}, so it applies straight away to <b>{1}</b> employees.", [date, s.count]));
 		} else if (s.is_update && s.current_version) {
 			lines.push(__("It becomes effective on {0}. Until then employees keep version {1}.", [date, cp.esc(s.current_version)]));
@@ -213,24 +217,42 @@ const cp = {
 		}
 		if (!s.show_to_employees) {
 			lines.push(__("Show to Employees is off: employees will not see it and no announcement email is sent."));
-		} else if (!s.rollout_done) {
-			lines.push(__("The initial rollout has not been run yet, so no announcement email is sent (see Policy Settings)."));
+		} else if (waits_for_rollout) {
+			lines.push(__("No announcement email is sent until the Initial Rollout is run."));
 		} else if (s.effective_now) {
 			lines.push(__("The announcement email is sent to these employees now."));
 		} else {
 			lines.push(__("The announcement email is scheduled for {0}.", [date]));
 		}
-		lines.push(s.mandatory
-			? __("Employees must acknowledge it within three working days.")
-			: __("Acknowledgement is not mandatory, except for new joiners completing their onboarding."));
+		// A policy already effective at the rollout is marked read by it, so nobody is asked to acknowledge.
+		if (!(waits_for_rollout && s.effective_now)) {
+			lines.push(s.mandatory
+				? __("Employees must acknowledge it within three working days.")
+				: __("Acknowledgement is not mandatory, except for new joiners completing their onboarding."));
+		}
 		let html = lines.map((l) => `<p>${l}</p>`).join("");
 		if (!s.count) {
 			html = `<div class="cp-warn">${__("No active employee matches the assignment criteria. Nobody receives this policy until an employee matches.")}</div>` + html;
 		}
+		if (waits_for_rollout) {
+			let note = `<b>${__("Employees will not see this policy yet.")}</b> ` +
+				__("The one-time Initial Rollout has not been run. After publishing, an HR Manager must open Policy Settings and click Run Initial Rollout.");
+			if (s.effective_now) {
+				note += " " + __("The rollout marks this policy as already read. If employees must read and confirm it, keep it as a Draft and publish it after the rollout.");
+			}
+			html = `<div class="cp-warn cp-rollout">${note}</div>` + html;
+		}
 		const label = s.is_update ? __("Publish Update") : __("Publish Policy");
 		cp.confirm(label, html, label, async () => {
 			await cp.call(CP_API + "publish", { policy: frm.doc.name }, __("Publishing..."));
-			frappe.show_alert({ message: __("Version {0} published", [s.next_version]), indicator: "green" });
+			if (waits_for_rollout) {
+				frappe.show_alert({
+					message: __("Version {0} published. Employees will not see it until the Initial Rollout is run in Policy Settings.", [s.next_version]),
+					indicator: "orange",
+				}, 10);
+			} else {
+				frappe.show_alert({ message: __("Version {0} published", [s.next_version]), indicator: "green" });
+			}
 			frm.reload_doc();
 		});
 	},

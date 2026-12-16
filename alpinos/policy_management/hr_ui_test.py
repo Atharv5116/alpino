@@ -116,3 +116,21 @@ def _run():
 		_assert(row.department == [f.d_accounts] and row.total_applicable_employees >= 1, row)
 
 	check("4.8: the list's columns and filters", _list_filters)
+
+	def _rollout_is_findable():
+		# An HR Manager runs the initial rollout from Policy Settings, so the menu lists it for them only.
+		from alpinos import desk_shells
+
+		items = frappe.get_all("Sidebar Item", filters={"parent": desk_shells.HR, "link_to": "Policy Settings"},
+		                       fields=["type", "link_type", "link_to"])
+		_assert(len(items) == 1 and items[0].link_type == "DocType", items)
+		allowed = lambda *roles: desk_shells._item_allowed(desk_shells.HR, items[0], set(roles))  # noqa: E731
+		_assert(allowed("HR Manager") and allowed("System Manager"), "HR Manager sees it")
+		_assert(not allowed("HR User") and not allowed("Employee"), "others do not")
+		p = base._policy(f, "Summary Before Rollout")
+		frappe.db.set_single_value("Policy Settings", "initial_rollout_completed", 0)
+		_assert(not hr_api.publish_summary(p.name)["rollout_done"], "the confirmation is told the rollout is missing")
+		frappe.db.set_single_value("Policy Settings", "initial_rollout_completed", 1)
+		_assert(hr_api.publish_summary(p.name)["rollout_done"], "and that it has been run")
+
+	check("9: Policy Settings in the menu for an HR Manager; the confirmation knows the rollout state", _rollout_is_findable)

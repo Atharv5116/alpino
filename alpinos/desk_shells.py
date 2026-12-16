@@ -100,6 +100,8 @@ _ITEM_ROLES = {
 	(HR, "policy-management"): _HR_TEAM,
 	(HR, "Policy Category"): _HR_TEAM,
 	(HR, "Policy Acknowledgement Report"): _HR_TEAM,
+	# only an HR Manager may run the initial rollout (policy_management.api)
+	(HR, "Policy Settings"): ("HR Manager",),
 }
 # who sees every item a sidebar has, as Administrator does
 _SEES_ALL = "System Manager"
