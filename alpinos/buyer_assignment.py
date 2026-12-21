@@ -55,6 +55,9 @@ def setup_assignment_roles():
 				"role_name": SALES_OFFICER_ROLE,
 				"desk_access": 1,
 				"is_custom": 1,
+				# given per company once company-wise access is on, like Sales Manager / Sales Admin
+				# (alpinos.company_scope.setup.COMPANY_WISE_ROLES); that one-time step runs before this
+				"custom_company_scoped": 1,
 				"description": (
 					"Field sales representative. Assigned to Buyers through Buyer Master > "
 					"Sales Officer(s); may create and edit Draft Sales Orders but not submit them."

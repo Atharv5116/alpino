@@ -27,6 +27,7 @@ from frappe import _
 from alpinos.permission_compat import NO_OBJECTION
 
 from alpinos.buyer_assignment import SALES_OFFICER_ROLE
+from alpinos.offline_sales import ECOM_CHANNEL
 
 #: Roles that may submit any Sales Order, regardless of who the buyer's POC is.
 SUBMIT_OVERRIDE_ROLES = {"Sales Admin", "Sales Manager", "System Manager", "Administrator"}
@@ -94,7 +95,7 @@ def may_submit(sales_order, user=None):
 	if user == "Administrator" or (roles & SUBMIT_OVERRIDE_ROLES):
 		return True, ""
 
-	buyer = frappe.db.get_value("Sales Order", sales_order, SO_BUYER_FIELD)
+	buyer, channel = frappe.db.get_value("Sales Order", sales_order, [SO_BUYER_FIELD, "custom_channel"]) or (None, None)
 	if is_poc_for_buyer(buyer, user):
 		return True, ""
 
@@ -105,6 +106,10 @@ def may_submit(sales_order, user=None):
 			"A Sales Officer may create and edit a Draft Sales Order but cannot submit it. "
 			"The Primary POC or Secondary POC for this Buyer submits it."
 		)
+	if channel == ECOM_CHANNEL:
+		# The POC sign-off is the Offline flow's. E-com orders are submitted by the E-Commerce
+		# roles; their submit permission is checked by doc.submit().
+		return True, ""
 	return False, _("Only the Primary POC or Secondary POC for this Buyer may submit this Sales Order.")
 
 

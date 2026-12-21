@@ -137,6 +137,9 @@ def custom_fields():
 				"insert_after": "employee_name",
 				"fetch_from": "employee.company",
 				"read_only": 1,
+				# A Company User Permission must not hide a person's own punches or stop them
+				# punching in; company-wise access does its own check (alpinos.company_scope).
+				"ignore_user_permissions": 1,
 				"search_index": 1,
 				"in_standard_filter": 1,
 				"module": MODULE,

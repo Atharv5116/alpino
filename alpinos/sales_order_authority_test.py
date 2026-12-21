@@ -187,3 +187,16 @@ def _run():
 
 	check("§11 Sales Manager and Sales Admin keep authority beyond their own Buyers",
 		_a_manager_keeps_blanket_authority)
+
+	def _ecom_orders_need_no_poc():
+		_e, ecom_user = _person("ecom", "E-Commerce Coordinator")
+		so3 = _insert("Sales Order", name=f"SOA-{tag}-3", docstatus=0, company=company,
+			customer="__Test Customer", transaction_date=today(), custom_channel="E-com",
+			custom_offline_buyer_master=buyer, custom_workflow_status="Draft")
+		_assert(A.may_submit(so3, ecom_user)[0], "an E-Commerce user was refused an E-com order")
+		_assert(not A.may_submit(so3, officer_user)[0], "a Sales Officer could submit an E-com order")
+		_assert(not A.may_submit(so, ecom_user)[0],
+			"an E-Commerce user who is not a POC could submit an Offline order")
+
+	check("E-com orders are submitted by the E-Commerce roles, with no POC needed",
+		_ecom_orders_need_no_poc)
