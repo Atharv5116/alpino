@@ -260,10 +260,8 @@ def _visibility_and_pricing():
 			order by bi.modified desc limit 1""", buyer.customer, as_dict=True)[0]
 		p = L.price(buyer.customer, row.item_code, 3)
 		from alpinos.sales_order_offline_buyer import get_offline_buyer_item_rate
-		from alpinos import item_mrp as IM
 
-		info = IM.applicable(row.item_code)
-		expect = get_offline_buyer_item_rate(buyer.customer, row.item_code, IM.q(info.mrps[-1]) if info.tracked and info.mrps else None)
+		expect = get_offline_buyer_item_rate(buyer.customer, row.item_code)
 		if expect and expect.get("rate") not in (None, ""):
 			_assert(flt(p["selling_price"]) == flt(expect["rate"]) and flt(p["flat_discount"]) == flt(expect["margin_percent"]), (p, expect))
 		_assert(flt(p["amount"]) == flt(3 * p["selling_price"], 2), p)

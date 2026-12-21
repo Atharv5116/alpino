@@ -633,7 +633,6 @@
 				(v) => this.on_item_sku(v)
 			);
 			this.with_thumbs(e.c.sku);
-			e.c.mrp = this.control(slot("mrp"), { fieldtype: "Select", fieldname: "custom_mrp", label: __("MRP"), options: [""] }, (v) => this.on_item_mrp(v));
 			e.c.qty = this.control(slot("qty"), { fieldtype: "Float", fieldname: "qty", label: __("Quantity"), reqd: 1, precision: 0 }, (v) => this.on_item_qty(v));
 			e.c.flat = this.control(slot("flat"), { fieldtype: "Percent", fieldname: "custom_flat_discount", label: __("Flat Discount %") }, (v) => this.on_item_flat(v));
 			e.c.sp = this.control(slot("sp"), { fieldtype: "Currency", fieldname: "custom_selling_price", label: __("Selling Price"), options: "currency" }, (v) =>
@@ -649,21 +648,7 @@
 			const e = this.entries.items, d = e.data, $p = this.pane("items");
 			const slot = (s) => $p.find(`.qe-entry .qe-slot[data-s="${s}"]`);
 			slot("sku_name").html(this.auto_field(__("SKU Name"), esc(d.item_name || "")));
-			const options = (d.mrp_options || []).map((m) => String(flt(m)));
-			const choose = d.item_code && options.length > 1;
-			if (choose) {
-				slot("mrp").find(".qe-auto").remove();
-				$(e.c.mrp.wrapper).show();
-				e.c.mrp.df.options = [""].concat(options);
-				e.c.mrp.df.reqd = 1;
-				e.c.mrp.refresh();
-				this.put(e.c.mrp, flt(d.custom_mrp) ? String(flt(d.custom_mrp)) : "");
-				this.lock(e.c.mrp, false);
-			} else {
-				$(e.c.mrp.wrapper).hide();
-				slot("mrp").find(".qe-auto").remove();
-				slot("mrp").append(this.auto_field(__("MRP"), flt(d.custom_mrp) ? esc(format_currency(d.custom_mrp, this.doc.currency || "INR")) : ""));
-			}
+			slot("mrp").html(this.auto_field(__("MRP"), flt(d.custom_mrp) ? esc(format_currency(d.custom_mrp, this.doc.currency || "INR")) : ""));
 			this.put(e.c.qty, d.qty || "");
 			this.put(e.c.flat, d.custom_flat_discount == null ? "" : d.custom_flat_discount);
 			this.put(e.c.sp, d.custom_selling_price == null ? "" : d.custom_selling_price);
@@ -720,7 +705,7 @@
 
 		// entry_line: line_values (the catalogue's MRP, Flat Discount %, Selling Price, GST) and the
 		// quantity after the buyer's box rule. `fresh` takes the catalogue values; otherwise only the
-		// box rule and the MRP choices are read (an existing line keeps its prices, as on the form).
+		// box rule is read (an existing line keeps its prices, as on the form).
 		fetch_line(fresh) {
 			const e = this.entries.items;
 			const p = this.read_line(fresh);
@@ -735,17 +720,14 @@
 			const entered = flt(d.qty);
 			const r = await frappe
 				.xcall(PG + "entry_line", {
-					party_name: this.doc.party_name, item_code: d.item_code, qty: entered, mrp: flt(d.custom_mrp) || null,
+					party_name: this.doc.party_name, item_code: d.item_code, qty: entered,
 					site_name: this.doc.custom_site_name || "", order_type: this.doc.order_type || "",
 				})
 				.catch(() => null);
 			if (!r || seq !== e.seq || e.data !== d) return;
 			d.item_name = r.item_name;
-			d.mrp_options = r.mrp_options || [];
-			d.needs_mrp = r.needs_mrp;
 			if (fresh) {
-				const pick = d.needs_mrp && d.mrp_options.length > 1 && !flt(d.custom_mrp);
-				d.custom_mrp = pick ? 0 : r.custom_mrp;
+				d.custom_mrp = r.custom_mrp;
 				d.custom_flat_discount = r.custom_flat_discount;
 				d.custom_selling_price = r.custom_selling_price;
 				d.custom_offer = 0;
@@ -768,13 +750,6 @@
 				if (d.qty <= 0) this.msg("items", __("Quantity {0} is less than one box of {1} units, so rounding down leaves nothing. Enter at least {1}.", [qty_text(entered), qty_text(d.box_factor)]));
 			}
 			this.item_entry_values();
-		}
-
-		async on_item_mrp(value) {
-			const d = this.entries.items.data;
-			if (!d.item_code || flt(value) === flt(d.custom_mrp)) return;
-			d.custom_mrp = flt(value);
-			await this.fetch_line(true);
 		}
 
 		async on_item_qty(value) {
@@ -840,7 +815,6 @@
 			const fail = (m) => this.msg("items", m);
 			if (!this.doc.party_name) return fail(__("Select the Customer on the Customer Details tab first."));
 			if (!d.item_code) return fail(__("Select the SKU."));
-			if ((d.mrp_options || []).length > 1 && !flt(d.custom_mrp)) return fail(__("Select the MRP for SKU {0}.", [esc(d.item_code)]));
 			if (flt(d.qty) <= 0) return fail(__("Quantity for SKU [{0}] must be greater than zero.", [esc(d.item_code)]));
 			if (this.rows("items").some((r) => r.item_code === d.item_code && r.name !== e.row)) return fail(M_DUP);
 

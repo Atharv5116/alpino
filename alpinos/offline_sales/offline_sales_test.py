@@ -9,7 +9,7 @@ with db_insert like the other buyer tests, and the settings are restored by the 
 import json
 
 import frappe
-from frappe.utils import add_days, add_to_date, now_datetime, today
+from frappe.utils import add_days, add_to_date, flt, now_datetime, today
 
 R = []
 TAG = "OST" + frappe.generate_hash(length=4).upper()
@@ -655,8 +655,7 @@ def _catalog():
 	from alpinos import offline_buyer_api as api
 
 	item = frappe.db.sql(
-		"""SELECT i.name FROM tabItem i WHERE i.disabled = 0 AND NOT EXISTS
-		(SELECT 1 FROM `tabItem MRP` m WHERE m.parent = i.name) LIMIT 1"""
+		"SELECT name FROM tabItem WHERE disabled = 0 AND is_sales_item = 1 AND has_variants = 0 ORDER BY name LIMIT 1"
 	)[0][0]
 
 	def _complete():
@@ -706,7 +705,7 @@ def _catalog():
 		frappe.flags.alpinos_catalog_sync = "SO-TEST"
 		try:
 			upsert_buyer_catalog_selling_rate(b.customer, F.catalog_item, 380, mrp=500)
-			update_offline_buyer_margin_if_changed(b.customer, F.catalog_item, 30, mrp=500)
+			update_offline_buyer_margin_if_changed(b.customer, F.catalog_item, 30)
 		finally:
 			frappe.flags.alpinos_catalog_sync = None
 		lines = trail(b.name, "Buyer Catalog Synced from Sales Order")
@@ -865,15 +864,15 @@ def _real_flows():
 		"""SELECT soi.item_code, soi.custom_customer_mrp AS mrp, soi.custom_gst_percent AS gst
 		FROM `tabSales Order` so JOIN `tabSales Order Item` soi ON soi.parent = so.name
 		WHERE so.docstatus = 1 AND IFNULL(so.custom_channel, '') IN ('', 'Offline')
-			AND EXISTS (SELECT 1 FROM `tabItem MRP` m WHERE m.parent = soi.item_code AND ROUND(m.mrp, 2) = ROUND(soi.custom_customer_mrp, 2) AND m.active = 1)
-			AND (SELECT COUNT(*) FROM `tabItem MRP` m2 WHERE m2.parent = soi.item_code AND m2.active = 1) = 1
+			AND soi.custom_customer_mrp > 0
 		ORDER BY so.creation DESC LIMIT 1""",
 		as_dict=True,
 	)
-	_assert(ref, "no one-MRP offline order line on this site to copy")
+	_assert(ref, "no priced offline order line on this site to copy")
 	ref = ref[0]
 	day = add_days(today(), 1)
-	items = json.dumps([{"item_code": ref.item_code, "qty": 2, "custom_customer_mrp": ref.mrp,
+	box = flt(sales_order_api.get_box_conversion_factor(ref.item_code, strict=1))  # whole boxes only
+	items = json.dumps([{"item_code": ref.item_code, "qty": box or 2, "custom_customer_mrp": ref.mrp,
 		"custom_selling_price": ref.mrp, "custom_gst_percent": ref.gst}])
 	b = new_buyer(F.sm1.user)
 	F.flow_buyer = b

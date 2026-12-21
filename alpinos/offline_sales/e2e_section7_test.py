@@ -115,7 +115,6 @@ def _person(suffix, roles, assign=False):
 
 
 def _fixtures():
-	from alpinos import item_mrp as IM
 	from alpinos.dispatch_report_api import _marketing_material_items
 
 	F.company = frappe.defaults.get_global_default("company")
@@ -123,15 +122,14 @@ def _fixtures():
 	F.customer = frappe.db.get_value("Buyer Master", BUYER, "customer")
 	F.ravi = _person("ravi", ["Sales Officer"], assign=True)  # SO-1
 	F.parth = _person("parth", ["Sales Manager"])  # SM-1
-	# two catalogue SKUs with one active MRP each (the Sales Order submit checks the MRP)
+	# two catalogue SKUs
 	rows = frappe.db.sql(
 		"""SELECT DISTINCT bil.item_code FROM `tabBuyer Item` bil JOIN `tabBuyer Items` bi ON bi.name = bil.parent
 		WHERE bi.buyer = %s AND IFNULL(bi.docstatus, 0) < 2 AND bil.selling_rate > 0 ORDER BY bil.item_code""",
 		F.customer, pluck=True,
 	)
-	single = [c for c in rows if IM.applicable(c).tracked and len(IM.applicable(c).mrps) == 1]
-	_assert(len(single) >= 2, f"need two one-MRP catalogue SKUs for {BUYER}: {single}")
-	F.sku1, F.sku2 = single[0], single[1]
+	_assert(len(rows) >= 2, f"need two catalogue SKUs for {BUYER}: {rows}")
+	F.sku1, F.sku2 = rows[0], rows[1]
 	mm = sorted(_marketing_material_items())
 	F.freebie = mm[0] if mm else None
 	frappe.clear_cache()

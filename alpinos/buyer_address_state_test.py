@@ -241,7 +241,7 @@ def _order_save_cases():
 			taxes_and_charges=p["taxes_and_charges"], site_name=p["site_name"], **kw,
 		)
 		# here the discount is written back when the order is submitted, not on the draft save
-		from alpinos.sales_mrp import update_buyer_catalog_on_submit
+		from alpinos.sales_order_offline_buyer import update_buyer_catalog_on_submit
 
 		update_buyer_catalog_on_submit(frappe.get_doc("Sales Order", r["name"]))
 		return r

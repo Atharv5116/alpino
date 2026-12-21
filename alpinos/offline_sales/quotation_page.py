@@ -56,15 +56,15 @@ def boxed_qty(qty, factor, mode):
 
 
 @frappe.whitelist()
-def entry_line(party_name, item_code, qty=0, mrp=None, site_name=None, order_type=None):
-	"""One Order Items entry on the page: line_values (MRP, Flat Discount %, Selling Price, GST %,
-	MRP options) for the quantity after the box rule, with the rule that was applied."""
+def entry_line(party_name, item_code, qty=0, site_name=None, order_type=None):
+	"""One Order Items entry on the page: line_values (MRP, Flat Discount %, Selling Price, GST %)
+	for the quantity after the box rule, with the rule that was applied."""
 	# company-scope: n/a (pricing of one SKU for one Buyer, as line_values)
 	from alpinos.offline_sales.opportunity import box_count
 	from alpinos.sales_order_api import get_box_conversion_factor, get_box_rounding_mode
 
 	entered = flt(qty)
-	values = Q.line_values(party_name, item_code, 0, mrp, site_name, "Buyer Master", order_type)
+	values = Q.line_values(party_name, item_code, 0, site_name, "Buyer Master", order_type)
 	customer = Q.customer_of(frappe._dict(quotation_to="Buyer Master", party_name=party_name)) if party_name else None
 	mode = get_box_rounding_mode(customer, site_name, order_type)
 	factor = flt(get_box_conversion_factor(item_code, strict=1))

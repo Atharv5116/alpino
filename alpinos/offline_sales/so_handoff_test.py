@@ -79,11 +79,8 @@ def _source():
 		WHERE so.docstatus = 1 AND IFNULL(so.custom_channel, '') IN ('', 'Offline')
 			AND bm.buyer_status = 'Approved' AND bm.buyer_catalog_status = 'Completed'
 			AND IFNULL(so.custom_billing_gstin, '') != ''
-			AND NOT EXISTS (SELECT 1 FROM `tabSales Order Item` i WHERE i.parent = so.name AND (
-				IFNULL(i.custom_customer_mrp, 0) = 0
-				OR (EXISTS (SELECT 1 FROM `tabItem MRP` m WHERE m.parent = i.item_code)
-					AND NOT EXISTS (SELECT 1 FROM `tabItem MRP` m WHERE m.parent = i.item_code AND m.active = 1
-						AND ROUND(m.mrp, 2) = ROUND(i.custom_customer_mrp, 2)))))
+			AND NOT EXISTS (SELECT 1 FROM `tabSales Order Item` i WHERE i.parent = so.name AND 
+				IFNULL(i.custom_customer_mrp, 0) = 0)
 			AND (IFNULL(so.custom_site_name, '') = '' OR EXISTS (SELECT 1 FROM `tabBuyer Address` ba
 				WHERE ba.parent = bm.name AND ba.site_name = so.custom_site_name) OR bm.site_name = so.custom_site_name)
 		ORDER BY so.creation DESC LIMIT 1
@@ -108,6 +105,8 @@ def _new_order(quotation=None, user="Administrator", insert=True):
 	so.set("payment_schedule", [])
 	so.payment_terms_template = None
 	so.custom_quotation = quotation
+	# the source keeps its own PO Number: a second order on it is refused (Selling Settings)
+	so.po_no = f"{frappe.generate_hash(length=8)}-TEST" if so.po_no else so.po_no
 	so.custom_opportunity = None
 	if not insert:
 		return so

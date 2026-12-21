@@ -19,7 +19,7 @@ Only Pending (Draft) can be edited; every other status is read only for everyone
 Opportunity Lock Rule"). The status and its stamps change only through the actions here.
 
 Commercial values (MRP, Selling Price, Flat / Offer / Additional Discount %, Line Amount) are the
-Buyer Catalog's, priced as the Sales Order prices them (Multiple MRP included) and recomputed on
+Buyer Catalog's, priced as the Sales Order prices them and recomputed on
 every Draft save; nothing typed into them is kept (3.2 "Opportunity Commercial Value Rule").
 Quantity is never changed; Box follows it with the Customer Type's Round Up / Round Down.
 """
@@ -205,41 +205,16 @@ def _assert_assigned(doc):
 # ----------------------------------------------------------------------------- pricing
 
 
-def line_pricing(customer, item_code, mrp=None):
+def line_pricing(customer, item_code):
 	"""MRP, Flat Discount % and Selling Price of one SKU for a buyer, as the Sales Order prices it.
 
-	Item MRP table (Multiple MRP): one active MRP is used; with several, the line's MRP when it
-	is one of them, else none yet (Submit asks for it). The Buyer Catalog price at that MRP,
-	else Flat 0 % and Selling Price = MRP. An SKU without an MRP table: the Buyer Catalog /
-	SKU margin, else Customer Item MRP, else the Item's rate, at Flat 0 %."""
-	from alpinos import item_mrp as IM
+	The Buyer Catalog / SKU margin, else Customer Item MRP, else the Item's rate, at Flat 0 %."""
 	from alpinos.sales_order_api import get_customer_item_mrp
 	from alpinos.sales_order_offline_buyer import get_offline_buyer_item_rate
 
-	out = frappe._dict(mrp=0.0, flat=0.0, selling_price=0.0, mrp_options=[], needs_mrp=0)
+	out = frappe._dict(mrp=0.0, flat=0.0, selling_price=0.0)
 	if not item_code:
 		return out
-	info = IM.applicable(item_code)
-	if info.tracked:
-		out.mrp_options = list(info.mrps)
-		if len(info.mrps) == 1:
-			chosen = info.mrps[0]
-		elif IM.q(mrp) in info.mrps:
-			chosen = IM.q(mrp)
-		else:
-			chosen = 0
-		if not chosen:
-			out.needs_mrp = 1 if info.multiple else 0
-			return out
-		out.mrp = chosen
-		rate = (get_offline_buyer_item_rate(customer, item_code, mrp=chosen) if customer else None) or {}
-		if rate.get("rate") is not None:
-			out.flat = flt(rate.get("margin_percent"))
-			out.selling_price = flt(rate.get("rate"), 2)
-		else:
-			out.selling_price = flt(chosen, 2)
-		return out
-
 	rate = (get_offline_buyer_item_rate(customer, item_code) if customer else None) or {}
 	if flt(rate.get("mrp")) > 0 or flt(rate.get("margin_percent")) > 0:
 		out.mrp = flt(rate.get("mrp"))
@@ -318,7 +293,7 @@ def price_rows(doc):
 	for row in doc.get("items") or []:
 		if not row.get("item_code"):
 			continue
-		p = line_pricing(customer, row.item_code, row.get("custom_mrp"))
+		p = line_pricing(customer, row.item_code)
 		selling_price = flt(p.selling_price, 2)
 		if round_per_unit and selling_price:
 			selling_price = round(selling_price)
@@ -549,7 +524,6 @@ def _table_summary(doc, table):
 
 def _validate_for_submit(doc):
 	"""Submit Opportunity "validates form" (5, 6.1): the header, every row, the Buyer."""
-	from alpinos import item_mrp as IM
 	from alpinos.sales_order_offline_buyer import get_customer_family_sites
 
 	errors = []
@@ -571,10 +545,6 @@ def _validate_for_submit(doc):
 	for row in doc.get("items") or []:
 		if not row.get("item_code"):
 			errors.append(_("Order Items row {0}: select the SKU.").format(row.idx))
-			continue
-		mrp_error = IM.line_mrp_error(row.item_code, row.get("custom_mrp"))
-		if mrp_error:
-			errors.append(_("Order Items row {0}: {1}").format(row.idx, mrp_error))
 	for table, label in ITEM_TABLES[1:]:
 		if table == "custom_additional_units_damage_items" and not cint(doc.get("custom_additional_units_damage")):
 			continue
@@ -944,7 +914,7 @@ def address_text(party_name, address):
 
 
 @frappe.whitelist()
-def line_values(party_name, item_code, qty=0, mrp=None, site_name=None):
+def line_values(party_name, item_code, qty=0, site_name=None):
 	"""For the form, right after an SKU or Quantity is entered: what the server will store."""
 	# company-scope: n/a (pricing of one SKU for one Buyer; get_offline_buyer_item_rate follows the company)
 	from alpinos.sales_order_api import _buyer_rounds_per_unit, get_box_rounding_mode
@@ -953,7 +923,7 @@ def line_values(party_name, item_code, qty=0, mrp=None, site_name=None):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	customer = frappe.db.get_value("Buyer Master", party_name, "customer") if party_name else None
 	customer_type = frappe.db.get_value("Buyer Master", party_name, "customer_type") if party_name else None
-	p = line_pricing(customer, item_code, mrp)
+	p = line_pricing(customer, item_code)
 	selling_price = flt(p.selling_price, 2)
 	if _buyer_rounds_per_unit(customer) and selling_price:
 		selling_price = round(selling_price)
@@ -966,8 +936,6 @@ def line_values(party_name, item_code, qty=0, mrp=None, site_name=None):
 		"custom_additional_discount": 0,
 		"custom_boxes": box_count(qty, item_code, mode),
 		"custom_line_amount": flt(flt(qty) * selling_price, 2),
-		"mrp_options": p.mrp_options,
-		"needs_mrp": p.needs_mrp,
 	}
 
 

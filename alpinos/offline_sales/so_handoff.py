@@ -15,8 +15,8 @@
 - The Quotation moves to "Sales Order Created" (with its Sales Order ID) when the order is
   created, and back to "Finalized" when that order is cancelled, deleted as a Draft or rejected,
   so a replacement can be created (doc 3).
-- Buyer Catalog sync stays on submission only (sales_mrp.update_buyer_catalog_on_submit); each
-  synced row also records the Last Order Date and the Linked Sales Order (doc 8.3).
+- Buyer Catalog sync stays on submission only (sales_order_offline_buyer.update_buyer_catalog_on_submit);
+  each synced row also records the Last Order Date and the Linked Sales Order (doc 8.3).
 """
 
 import frappe
@@ -366,13 +366,9 @@ def stamp_catalog_on_submit(doc, method=None):
 		return
 	if not frappe.db.has_column("Buyer Item", "last_sales_order"):
 		return
-	from alpinos import item_mrp as IM
-
 	for row in doc.get("items") or []:
 		if not row.item_code or flt(row.get("custom_selling_price")) <= 0:
 			continue
-		mrp = flt(row.get("custom_customer_mrp"))
-		by_mrp = bool(mrp > 0 and IM.applicable(row.item_code).tracked)
 		buyer = doc.get("custom_offline_buyer_master") or frappe.db.get_value("Buyer Master", {"customer": doc.customer}, "name")
 		if buyer:
 			# doc Section 8: Buyer, SKU, Submitted SO, Selling Price, Discount
@@ -380,12 +376,11 @@ def stamp_catalog_on_submit(doc, method=None):
 				f"{flt(row.get('custom_selling_price'), 2)} / {flt(row.get('custom_flat_discount'), 2)}%",
 				reason=_("From submitted Sales Order {0}").format(doc.name), item_code=row.item_code, role="System")
 		frappe.db.sql(
-			f"""
+			"""
 			UPDATE `tabBuyer Item` bil
 			INNER JOIN `tabBuyer Items` bi ON bi.name = bil.parent AND bil.parenttype = 'Buyer Items'
 			SET bil.last_order_date = %(date)s, bil.last_sales_order = %(so)s
 			WHERE bi.buyer = %(customer)s AND IFNULL(bi.docstatus, 0) < 2 AND bil.item_code = %(item)s
-				{"AND ROUND(IFNULL(bil.mrp, 0), 2) = %(mrp)s" if by_mrp else ""}
 			""",
-			{"date": doc.transaction_date, "so": doc.name, "customer": doc.customer, "item": row.item_code, "mrp": IM.q(mrp) if by_mrp else 0},
+			{"date": doc.transaction_date, "so": doc.name, "customer": doc.customer, "item": row.item_code},
 		)

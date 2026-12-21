@@ -169,43 +169,23 @@
 		frm.set_value("opportunity_amount", flt(total, 2));
 	}
 
-	function ask_mrp(item_code, options) {
-		return new Promise((resolve) => {
-			frappe.prompt(
-				[{
-					fieldname: "mrp", fieldtype: "Select", label: __("MRP"), reqd: 1,
-					options: options.map((m) => ({ value: String(m), label: format_currency(m) })),
-				}],
-				(v) => resolve(flt(v.mrp)),
-				__("Select the MRP for SKU {0}", [item_code]),
-				__("Select")
-			);
-		});
-	}
-
-	function price_row(frm, cdt, cdn, ask) {
+	function price_row(frm, cdt, cdn) {
 		const row = locals[cdt] && locals[cdt][cdn];
 		if (!row || !row.item_code) return Promise.resolve();
 		if (!frm.doc.party_name) return Promise.resolve();
 		const args = {
 			party_name: frm.doc.party_name, item_code: row.item_code, qty: row.qty || 0,
-			mrp: row.custom_mrp || null, site_name: frm.doc.custom_site_name || "",
+			site_name: frm.doc.custom_site_name || "",
 		};
 		return frappe.xcall(API + "line_values", args).then((v) => {
 			if (!locals[cdt][cdn] || locals[cdt][cdn].item_code !== args.item_code) return;
-			if (ask && v.needs_mrp && (v.mrp_options || []).length > 1) {
-				return ask_mrp(args.item_code, v.mrp_options).then((mrp) => {
-					locals[cdt][cdn].custom_mrp = mrp;
-					return price_row(frm, cdt, cdn, false);
-				});
-			}
 			PRICE_FIELDS.forEach((f) => frappe.model.set_value(cdt, cdn, f, v[f]));
 			update_totals(frm);
 		});
 	}
 
 	function reprice_all(frm) {
-		return Promise.all((frm.doc.items || []).filter((r) => r.item_code).map((r) => price_row(frm, r.doctype, r.name, false)));
+		return Promise.all((frm.doc.items || []).filter((r) => r.item_code).map((r) => price_row(frm, r.doctype, r.name)));
 	}
 
 	// ------------------------------------------------------------------ actions
@@ -375,11 +355,11 @@
 			frappe
 				.xcall(API + "get_duplicate_sku_warning", { doc: frm.doc, row_name: cdn })
 				.then((warning) => {
-					if (!warning) return price_row(frm, cdt, cdn, true);
+					if (!warning) return price_row(frm, cdt, cdn);
 					// 3.5 Duplicate SKU Alert: a soft warning, the user may keep the line
 					frappe.confirm(
 						esc(warning),
-						() => price_row(frm, cdt, cdn, true),
+						() => price_row(frm, cdt, cdn),
 						() => frappe.model.set_value(cdt, cdn, "item_code", "")
 					);
 				});
@@ -400,7 +380,7 @@
 					title: __("Order Items"),
 				});
 			}
-			price_row(frm, cdt, cdn, false);
+			price_row(frm, cdt, cdn);
 		},
 
 		items_remove(frm) {

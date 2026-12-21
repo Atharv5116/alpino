@@ -272,11 +272,6 @@ after_migrate = [
 	"alpinos.sales_order_print_format_patch.execute",
 	"alpinos.pick_list_print_format.execute",
 	"alpinos.after_submit_sync.ensure_after_submit_fields",
-	# Stock by Item, Batch, MRP and Location: the MRP Batch inventory dimension (its fields
-	# land on every stock document), after every step that adds the fields it sits beside.
-	"alpinos.mrp_batch.setup",
-	# The Item's MRPs tab (sales-side Multiple MRP).
-	"alpinos.item_mrp.setup",
 	# Offline Sales build 1: Sales Officer / Sales Manager rows, settings defaults, Quotation Buyer.
 	"alpinos.offline_sales.setup.execute",
 	# Buyer Order Request acknowledgement PDF (doc Section 2).
@@ -523,15 +518,11 @@ doc_events = {
 		"before_insert": "alpinos.stock_entry_hooks.set_entry_by",
 		"before_validate": [
 			"alpinos.stock_entry_hooks.apply_batch_codes",
-			# Batch / MRP: a receipt makes its lot, an issue or transfer takes lots by itself.
-			"alpinos.mrp_batch_hooks.stock_entry_before_validate",
 		],
 	},
 	"Pick List": {
 		"before_validate": [
 			"alpinos.pick_list_hooks.before_validate_pick_list",
-			# Batch / MRP for every row, the Sales Order line's MRP first.
-			"alpinos.mrp_batch_hooks.pick_list_before_validate",
 		],
 		"before_update_after_submit": "alpinos.pick_list_hooks.before_update_after_submit_pick_list",
 		"validate": [
@@ -540,7 +531,6 @@ doc_events = {
 			"alpinos.qty_flow.pick_list_qty_remarks",
 			"alpinos.partial_dispatch.validate_pick_list_partial",
 			"alpinos.partial_po_ref.keep_part_invoice_no",
-			"alpinos.mrp_batch_hooks.pick_list_validate",
 			# Changes(HP) #108: no Pick List for an Only Invoice order
 			"alpinos.only_invoice.pick_list_validate",
 		],
@@ -577,7 +567,6 @@ doc_events = {
 	"Delivery Note": {
 		"before_validate": [
 			"alpinos.delivery_note_hooks.strip_non_batch_item_batches",
-			"alpinos.mrp_batch_hooks.delivery_note_before_validate",
 		],
 		"validate": [
 			# Changes(HP) #108: no Delivery Note for an Only Invoice order
@@ -613,25 +602,14 @@ doc_events = {
 			"alpinos.save_safety.check_saved",
 		],
 	},
-	# Batch / MRP of each GRN row comes from the batch and MRP on it.
-	"Purchase Receipt": {
-		"before_validate": "alpinos.mrp_batch_hooks.purchase_receipt_before_validate",
-	},
 	"Batch": {
 		"before_validate": "alpinos.batch_hooks.compute_expiry_from_shelf_life",
-	},
-	# Stock with no Batch / MRP may leave only from the stock that has none (alpinos.mrp_batch).
-	"Stock Ledger Entry": {
-		"validate": "alpinos.mrp_batch.validate_outward_sle",
-		# Stock received with a new MRP adds it to the Item's MRP table (alpinos.item_mrp).
-		"on_submit": "alpinos.item_mrp.stock_ledger_on_submit",
 	},
 	"Item": {
 		"before_insert": "alpinos.item_sequence.reorder_on_insert",
 		"before_save": "alpinos.item_sequence.reorder_on_save",
 		"validate": [
 			"alpinos.product_bundle_sync.force_bundle_non_stock",
-			"alpinos.item_mrp.item_validate",
 		],
 		"on_update": "alpinos.product_bundle_sync.sync_item_product_bundle",
 	},
@@ -668,8 +646,6 @@ doc_events = {
 			"alpinos.offline_sales.so_handoff.sales_order_validate",
 			"alpinos.sales_order_api.validate_so_row_quantities",
 			"alpinos.sales_order_api.validate_sales_order_pricing",
-			# Multiple MRP: one MRP per SKU, and the MRP from the Item's MRP table on submit / import.
-			"alpinos.sales_mrp.validate_sales_order_mrps",
 			"alpinos.sales_order_api.validate_so_freebies_and_box_multiples",
 			"alpinos.ecom_sales_order_api.validate_ecom_sales_order",
 			"alpinos.dispatch_date_utils.validate_dispatch_date_on_save",
@@ -680,7 +656,7 @@ doc_events = {
 		"on_submit": [
 			"alpinos.workflow_engine.sales_order_on_submit",
 			"alpinos.sales_order_trail.record_submission",
-			"alpinos.sales_mrp.update_buyer_catalog_on_submit",
+			"alpinos.sales_order_offline_buyer.update_buyer_catalog_on_submit",
 			# doc Section 6 8.3: Last Order Date + Linked Sales Order on the synced catalogue rows
 			"alpinos.offline_sales.so_handoff.stamp_catalog_on_submit",
 			# doc Section 7: "Fulfillment Handoff" in the order's trail

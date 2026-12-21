@@ -642,7 +642,7 @@ def setup_quotation_custom_fields():
 				in_list_view=1,
 				columns=1,
 			),
-			# MRP: the Item's applicable MRP; picked from the list when the SKU has several (A-26)
+			# MRP: from the Buyer Catalog, else the Item, as the Sales Order takes it
 			dict(
 				fieldname="custom_mrp",
 				label="MRP",
