@@ -912,6 +912,174 @@
   padding-bottom: 8px;
 }
 
+/* ----------------------------------------------------------------------------
+   18. Company-wise access: the company row in the sidebar, its menu, the switch screen
+   (public/js/company_switcher.js). The chip is the company's abbreviation on its
+   colour; in the collapsed rail only the chip shows, like the other band icons.
+   ---------------------------------------------------------------------------- */
+.alpinos-company-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.alpinos-company-row .sidebar-item-icon.alpinos-company-chip {
+  width: auto;
+}
+.alpinos-company-row .alpinos-company-name {
+  font-weight: 600;
+}
+.alpinos-company-row .item-anchor {
+  cursor: pointer;
+}
+.alpinos-company-menu {
+  position: fixed;
+  z-index: 1060;
+  min-width: 240px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  background: var(--card-bg, var(--bg-color));
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md, 8px);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12));
+}
+.alpinos-company-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--border-radius-sm, 6px);
+  background: transparent;
+  color: var(--text-color);
+  font-size: var(--text-sm, 13px);
+  text-align: left;
+}
+.alpinos-company-option:hover,
+.alpinos-company-option:focus-visible {
+  background: var(--fg-hover-color, var(--gray-100));
+  outline: none;
+}
+.alpinos-company-option.active {
+  font-weight: 600;
+}
+.alpinos-company-option .alpinos-company-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alpinos-company-switch .alpinos-company-chip-lg {
+  min-width: 56px;
+  height: 40px;
+  font-size: 15px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.alpinos-company-switch {
+  padding-top: 12vh;
+}
+.alpinos-company-switch .lead {
+  margin-bottom: 4px;
+}
+.alpinos-company-switch-company {
+  font-size: var(--text-xl, 18px);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.alpinos-company-switch-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+/* Company Access page (page/company_access_manager). */
+[data-page-route="company_access_manager"] .page-body {
+  padding-left: 15px;
+  padding-right: 15px;
+}
+.cam-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  margin: 12px 0 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md, 8px);
+  background: var(--card-bg, var(--bg-color));
+}
+.cam-status-card.on {
+  border-left: 4px solid var(--green-500, #16a34a);
+}
+.cam-status-card.off {
+  border-left: 4px solid var(--gray-400, #9ca3af);
+}
+.cam-status-title {
+  font-weight: 600;
+}
+.cam-tabs {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.cam-controls {
+  max-width: 640px;
+}
+.cam-preview-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.cam-user-head {
+  margin: 4px 0 12px;
+}
+.cam-table td {
+  vertical-align: middle;
+}
+.cam-pill {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--blue-50, #eff6ff);
+  color: var(--blue-700, #1d4ed8);
+  font-size: 12px;
+}
+.cam-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+.cam-actions-top {
+  margin: 10px 0;
+}
+.cam-preview-table .cam-yes {
+  color: var(--green-700, #15803d);
+  font-weight: 600;
+}
+.cam-preview-table .cam-no {
+  color: var(--text-muted);
+}
+@media (max-width: 767px) {
+  .cam-table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
 /* Changes(HP) #138: in Data Import, Frappe's "Saved" message (a 280px-wide pill fixed to the bottom
    right) sat on the import wizard's Next button on small laptop screens. While the import dialog
    or a Data Import form is open the message is only as wide as its text and shows at the top
@@ -929,4 +1097,110 @@ body:has(.data-import-dialog.show) .es-toast,
 body[data-route^="Form/Data Import"] .es-toast {
   min-width: 0;
   max-width: min(360px, calc(100vw - 24px));
+}
+
+/* ----------------------------------------------------------------------------
+   8. SALES ORDER ON A PHONE
+   "Buyer Master & Sales Order - Required Changes" (03-10-2026), section 22.
+
+   The requirement is explicit that the Sales Order must not merely open on a phone
+   but be usable to fill: no cut-off labels, touch-sized inputs, readable item tables,
+   reachable action buttons, and validation messages visible beside the field they
+   belong to. These rules sit on top of the breakpoints above and target only the
+   Sales Order pages.
+   ---------------------------------------------------------------------------- */
+
+@media (max-width: 768px) {
+  :is(
+    [data-page-route="sales-order-entry"],
+    [data-page-route="sales-order-entry-view"],
+    [data-page-route="ecom-sales-order-entry"]
+  ) {
+    /* A label that wraps is readable; one that is clipped is not. */
+    .control-label,
+    .so-view-kv td:first-child,
+    .alp-section-title {
+      white-space: normal !important;
+      word-break: break-word;
+      line-height: 1.35;
+    }
+
+    /* Touch targets. 38px is the smallest a thumb lands on reliably. */
+    input.form-control,
+    select.form-control,
+    textarea.form-control,
+    .awesomplete input,
+    .btn {
+      min-height: 38px !important;
+      font-size: 15px !important;   /* 16px-ish stops iOS zooming on focus */
+    }
+
+    /* The item grid scrolls sideways rather than squeezing every column to nothing,
+       and the SKU stays put so a row never loses its identity mid-scroll. */
+    .so-items-wrapper,
+    .eso-items-wrapper,
+    .so-view-table-wrap,
+    .v-activity-trail-wrap,
+    .v-previous-orders-wrap {
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    .so-items-wrapper table th:first-child,
+    .so-items-wrapper table td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--card-bg, #fff);
+    }
+
+    /* The commercial cells people actually type into stay wide enough to read. */
+    .so-items-wrapper table :is(th, td) {
+      min-width: 92px;
+      white-space: nowrap;
+    }
+
+    /* Action bar wraps instead of pushing Submit off the edge. */
+    .page-actions,
+    .custom-actions {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      gap: 6px;
+    }
+    .page-actions .btn,
+    .custom-actions .btn {
+      flex: 0 1 auto;
+    }
+
+    /* A validation message belongs beside its field, not off-screen. */
+    .form-group .help-box,
+    .form-group .invalid-feedback,
+    .has-error .help-block {
+      white-space: normal !important;
+      font-size: 12px;
+    }
+
+    /* The two sections from 16-21 are part of the page, so they get the same treatment. */
+    :is(.sec-activity-trail, .sec-previous-orders) table :is(th, td) {
+      font-size: 12px;
+      padding: 6px 8px !important;
+    }
+  }
+}
+
+/* Changes(HP) #140: Standalone Sales Orders page (laid out like Company Access) */
+.sso-table td {
+  min-width: 170px;
+}
+.sso-table td:first-child,
+.sso-table td:last-child {
+  min-width: 0;
+}
+.sso-check {
+  margin-top: 24px;
+  max-width: 640px;
+}
+.sso-check-result .sso-verdict {
+  margin: 4px 0;
+  white-space: normal;
+  height: auto;
 }

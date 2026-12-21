@@ -30,7 +30,11 @@ var SalesOrderEntry = class {
 
 	setup() {
 		this.default_company = this._get_default_company();
+		// Changes(HP) #72 / #73: what a Sales Officer sees differs (see _officer_layout)
+		this._officer = frappe.user.has_role('Sales Officer')
+			&& !['Sales Manager', 'Sales Admin', 'System Manager'].some((r) => frappe.user.has_role(r));
 		this.make_header_fields();
+		this._officer_layout();
 		this.make_item_table();
 		this.make_other_details();
 		this.make_totals();
@@ -42,15 +46,11 @@ var SalesOrderEntry = class {
 	}
 
 	_get_default_company() {
-		const preferred = 'Alpino Health Foods Pvt. Ltd.';
-		if (preferred) return preferred;
-		// Frappe default key is usually "Company" (capital C); fallbacks for older setups
-		return (
-			frappe.defaults.get_user_default('Company') ||
-			frappe.defaults.get_user_default('company') ||
-			(frappe.boot && frappe.boot.sysdefaults && frappe.boot.sysdefaults.company) ||
-			''
-		);
+		// The active company while company-wise access is on; otherwise Alpino Health Foods, as before.
+		if (window.alpinos && alpinos.company && alpinos.company.ctx && alpinos.company.ctx()) {
+			return alpinos.company.current() || 'Alpino Health Foods Pvt. Ltd.';
+		}
+		return 'Alpino Health Foods Pvt. Ltd.';
 	}
 
 	handle_route_entry() {
@@ -148,6 +148,11 @@ var SalesOrderEntry = class {
 
 		me.customer_field.set_value(d.customer);
 		me.order_type_field.set_value(d.order_type || '');
+		if (d.quotation && me.site_name_field && d.site_name) {
+			// the Quotation's Site Name goes to the order as it is (doc Section 6)
+			me.site_name_field.set_value(d.site_name);
+			me._site_name_manual = true;
+		}
 		me.delivery_date_field.set_value(d.delivery_date || '');
 		me.cash_discount_field.set_value(flt(d.custom_cash_discount));
 		me._refresh_box_round_mode();
@@ -229,6 +234,10 @@ var SalesOrderEntry = class {
 				message: d._alert_message || __('Loaded from quotation {0}', [d.quotation]),
 				indicator: 'green',
 			});
+			// Opportunity to SO doc Section 6: commercial values as loaded, so a change on an order
+			// from a Quotation can ask for its Reason for Change (prices settle after the draw)
+			me._commercial_snapshot = null;
+			if (me._from_quotation) setTimeout(() => { me._commercial_snapshot = me._commercial_state(); }, 1500);
 		};
 
 		if (!codes.length) {
@@ -1205,6 +1214,9 @@ var SalesOrderEntry = class {
 			// recompute from the loaded price fields so a stale stored amount (e.g. an old MRP-based
 			// value on a Flat 100% line) is corrected on load instead of painted over
 			this.calc_row_amount(idx, $row, true);
+			// Multiple MRP: show the saved MRP in the SKU's MRP list, prices as saved
+			row_data.item_code = data.item_code;
+			this._load_mrp_options(idx, $row, flt(data.mrp) || null, null);
 		}
 	}
 
@@ -1287,6 +1299,7 @@ var SalesOrderEntry = class {
 			clear_extra_discounts_and_recalc();
 		};
 
+		const legacy_pricing = () => {
 		if (customer) {
 			frappe.call({
 				method: 'alpinos.sales_order_offline_buyer.get_offline_buyer_item_rate',
@@ -1317,6 +1330,11 @@ var SalesOrderEntry = class {
 				apply_mrp_only(ir && ir.valuation_rate);
 			});
 		}
+		};
+
+		// Multiple MRP: a SKU in the Item MRP table takes its MRP only from there, never the
+		// Item valuation rate; an SKU not set up yet keeps the pricing above.
+		me._load_mrp_options(idx, $row, null, legacy_pricing);
 
 		frappe.call({
 			method: 'alpinos.sales_order_api.get_box_conversion_factor',
@@ -1330,6 +1348,159 @@ var SalesOrderEntry = class {
 				}
 			}
 		});
+	}
+
+	/** Multiple MRP (FRD 4): the SKU's MRPs from its Item MRP table. `keep_mrp` is the MRP a
+	 * saved line already has (edit / duplicate): kept with its prices, never re-fetched. */
+	_load_mrp_options(idx, $row, keep_mrp, untracked) {
+		const me = this;
+		const it = me.items[idx];
+		if (!it || !it.item_code) return;
+		const item_code = it.item_code;
+		frappe.call({
+			method: 'alpinos.item_mrp.get_sales_mrp_options',
+			args: { item_code: item_code },
+			callback: function(r) {
+				if (!me.items[idx] || me.items[idx].item_code !== item_code) return;
+				const opts = r.message || {};
+				me._remove_mrp_select(idx, $row);
+				if (!cint(opts.tracked)) {
+					me.items[idx]._mrp_options = null;
+					if (untracked) untracked();
+					return;
+				}
+				me.items[idx]._mrp_options = opts;
+				// a saved draft at an MRP that no longer applies gets the list, so it can be changed
+				const stale = keep_mrp && flt(keep_mrp) !== flt(opts.default);
+				if (!cint(opts.multiple) && !stale) {
+					// one MRP: filled in and locked (the MRP field is read-only)
+					if (keep_mrp) return;
+					me._price_for_mrp(idx, $row, flt(opts.default));
+					return;
+				}
+				me._render_mrp_select(idx, $row, opts, keep_mrp);
+				if (!keep_mrp) {
+					me._set_line_mrp(idx, 0);
+					me._blank_line_price(idx, $row);
+				}
+			},
+		});
+	}
+
+	_remove_mrp_select(idx, $row) {
+		$row.find('.item-mrp .mrp-select').remove();
+		const f = this.items[idx] && this.items[idx]._mrp_field;
+		if (f && f.$wrapper) f.$wrapper.show();
+	}
+
+	_render_mrp_select(idx, $row, opts, keep_mrp) {
+		const me = this;
+		const f = me.items[idx]._mrp_field;
+		if (f && f.$wrapper) f.$wrapper.hide();
+		const $sel = $('<select class="form-control input-xs mrp-select" title="' + __('MRP from the Item MRP table') + '" style="min-width: 112px; font-size: 12px; padding-left: 4px; padding-right: 4px;"></select>');
+		$sel.append(`<option value="">${__('Select')}</option>`);
+		const listed = (opts.mrps || []).map((o) => flt(o.mrp));
+		(opts.mrps || []).forEach((o) => {
+			// Changes(HP) #112: the MRP alone, no stock count in brackets
+			$sel.append(`<option value="${flt(o.mrp)}">${format_currency(o.mrp)}</option>`);
+		});
+		if (keep_mrp && !listed.includes(flt(keep_mrp))) {
+			$sel.append(`<option value="${flt(keep_mrp)}">${format_currency(keep_mrp)} (${__('not active')})</option>`);
+		}
+		if (keep_mrp) $sel.val(String(flt(keep_mrp)));
+		$row.find('.item-mrp').append($sel);
+		$sel.on('change', function() {
+			const v = flt($sel.val());
+			if (!v) {
+				me._set_line_mrp(idx, 0);
+				me._blank_line_price(idx, $row);
+				return;
+			}
+			me._price_for_mrp(idx, $row, v);
+		});
+	}
+
+	_set_line_mrp(idx, mrp) {
+		const it = this.items[idx];
+		it.mrp = flt(mrp);
+		if (it._mrp_field) it._mrp_field.set_value(it.mrp || '');
+	}
+
+	/** FRD 4.1: the Buyer Catalog price of exactly this SKU + MRP; none = blank for entry. */
+	_price_for_mrp(idx, $row, mrp) {
+		const me = this;
+		const it = me.items[idx];
+		me._set_line_mrp(idx, mrp);
+		const customer = me.customer_field.get_value();
+		if (!customer) {
+			me._blank_line_price(idx, $row);
+			return;
+		}
+		frappe.call({
+			method: 'alpinos.sales_order_offline_buyer.get_offline_buyer_item_rate',
+			args: { customer: customer, item_code: it.item_code, mrp: mrp },
+			callback: function(r) {
+				if (!me.items[idx] || flt(me.items[idx].mrp) !== flt(mrp)) return;
+				const msg = r.message;
+				if (!msg || msg.rate === null || msg.rate === undefined) {
+					me._blank_line_price(idx, $row);
+					return;
+				}
+				const m = flt(msg.margin_percent || 0);
+				it.flat_discount = m;
+				it._flat_disc_field.set_value(m > 0 ? m : '');
+				it.offer = '';
+				it._offer_field.set_value('');
+				it.additional_discount = 0;
+				it._add_disc_field.set_value('');
+				it.custom_selling_price = flt(msg.rate);
+				if (it._selling_price_field) it._selling_price_field.set_value(it.custom_selling_price);
+				me.calc_row_amount(idx, $row, true);
+			},
+		});
+	}
+
+	/** No Buyer Catalog price for this MRP (FRD 4.1 Scenario B). Changes(HP) #113: no error;
+	 * Flat Discount stays blank (0%) and the Selling Price is the MRP, which the Buyer Catalog
+	 * keeps when the order is submitted. Without an MRP there is nothing to price yet. */
+	_blank_line_price(idx, $row) {
+		const it = this.items[idx];
+		it.flat_discount = 0;
+		it._flat_disc_field.set_value('');
+		it.offer = '';
+		it._offer_field.set_value('');
+		it.additional_discount = 0;
+		it._add_disc_field.set_value('');
+		if (flt(it.mrp) > 0) {
+			// selling price = MRP x (1 - 0%) x (1 - 0%)
+			this.calc_row_amount(idx, $row, false);
+			return;
+		}
+		it.custom_selling_price = 0;
+		if (it._selling_price_field) it._selling_price_field.set_value('');
+		this.calc_row_amount(idx, $row, true);
+	}
+
+	/** Lines the MRP table rules stop before saving: no MRP chosen. A line with no price takes the MRP. */
+	_mrp_line_problems(items) {
+		const out = [];
+		items.forEach((it) => {
+			const opts = it._mrp_options;
+			if (!opts) return;
+			if (!flt(it.mrp)) {
+				out.push(__('Select the MRP for SKU {0}.', [it.item_code]));
+				return;
+			}
+			// Changes(HP) #113: a line left without a price is not an error; it sells at the MRP
+			// with 0% Flat Discount (the other MRP rules above still apply)
+			const sp = flt((it._selling_price_field && it._selling_price_field.get_value()) || it.custom_selling_price);
+			if (!sp && flt(it.flat_discount) !== 100) {
+				it.flat_discount = 0;
+				it.custom_selling_price = flt(it.mrp, 2);
+				if (it._selling_price_field) it._selling_price_field.set_value(it.custom_selling_price);
+			}
+		});
+		return out;
 	}
 
 	// mode comes from the Alpino Customer Type (Round Up / Round Down), unless the Buyer Master excludes it
@@ -1905,11 +2076,42 @@ var SalesOrderEntry = class {
 		});
 	}
 
+	/** Changes(HP) #72: a Sales Officer does not see PO & Dispatch, only the Dispatch Date.
+	 * Changes(HP) #73: the Billing / Shipping Address fields get a clear button that empties
+	 * the field and opens its list straight away. */
+	_officer_layout() {
+		if (!this._officer) return;
+		const header = this.wrapper.find('.so-header');
+		header.find('.so-po-dispatch-title').text(__('Dispatch'));
+		['.field-customer-po', '.field-po-expiry', '.field-po-pdf-no', '.field-delivery-date', '.field-rl-no-invoice']
+			.forEach((sel) => header.find(sel).hide());
+		[this.billing_address_field, this.shipping_address_field].forEach((field) => {
+			if (!field || !field.$input) return;
+			const $wrap = field.$input.parent();
+			$wrap.css('position', 'relative');
+			field.$input.css('padding-right', '28px');
+			$(`<button type="button" class="btn btn-link btn-xs so-address-clear" title="${__('Clear and choose another address')}"
+					style="position:absolute; right:4px; top:50%; transform:translateY(-50%); padding:0 6px; font-size:16px; line-height:1; color: var(--text-muted);">&times;</button>`)
+				.appendTo($wrap)
+				.on('click', (e) => {
+					e.preventDefault();
+					field.set_value('');
+					field.$input.val('').trigger('input').focus();
+					if (field.awesomplete) {
+						field.awesomplete.evaluate && field.awesomplete.evaluate();
+						field.awesomplete.open && field.awesomplete.open();
+					}
+				});
+		});
+	}
+
 	create_sales_order() {
 		let me = this;
 		let customer = this.customer_field.get_value();
 		let order_type = this.order_type_field.get_value();
-		let delivery_date = this.delivery_date_field.get_value();
+		// Changes(HP) #72: a Sales Officer does not see Delivery Date; it follows the Dispatch Date
+		let delivery_date = this.delivery_date_field.get_value()
+			|| (this._officer ? this.dispatch_date_field.get_value() : '');
 		let billing_address = me._get_actual_address(this.billing_address_field);
 		let shipping_address = me._get_actual_address(this.shipping_address_field);
 
@@ -1942,6 +2144,10 @@ var SalesOrderEntry = class {
 
 		let valid_items = this.items.filter(i => i.item_code && flt(i.qty) > 0);
 		if (!valid_items.length) return frappe.throw('Please add at least one item');
+		const mrp_problems = this._mrp_line_problems(valid_items);
+		if (mrp_problems.length) {
+			return frappe.throw({ title: __('MRP'), message: mrp_problems.join('<br>') });
+		}
 
 		let items = valid_items.map(item => ({
 			item_code: item.item_code,
@@ -2043,12 +2249,28 @@ var SalesOrderEntry = class {
 		const mt_payload = me.mt_ecom_payload();
 		if (mt_payload) args.ecom_fields = JSON.stringify(mt_payload);
 
-		frappe.call({
-			method: is_edit ? 'alpinos.sales_order_api.update_sales_order' : 'alpinos.sales_order_api.create_sales_order',
-			args: args,
-			freeze: true,
-			freeze_message: is_edit ? 'Updating Sales Order...' : 'Creating Sales Order...',
-			callback: function(r) {
+		const send = (reason) => {
+			if (reason) args.change_reason = reason;
+			frappe.call({
+				method: is_edit ? 'alpinos.sales_order_api.update_sales_order' : 'alpinos.sales_order_api.create_sales_order',
+				args: args,
+				freeze: true,
+				freeze_message: is_edit ? 'Updating Sales Order...' : 'Creating Sales Order...',
+				error: function(r) {
+					// the server found a commercial change without a reason: ask and send again
+					const msg = JSON.stringify((r && r._server_messages) || '');
+					if (!reason && me._from_quotation && msg.indexOf('Reason for Change') !== -1) {
+						me._ask_change_reason(send);
+					}
+				},
+				callback: done,
+			});
+		};
+		const changed = me._from_quotation && me._commercial_snapshot && me._commercial_state() !== me._commercial_snapshot;
+		if (changed) me._ask_change_reason(send);
+		else send(null);
+
+		function done(r) {
 				if (r.message && r.message.name) {
 					// Changes(HP) #117: the view's button is "Submit Order" for an Only Invoice order
 					const submit_label = me.only_invoice_field && cint(me.only_invoice_field.get_value())
@@ -2061,8 +2283,26 @@ var SalesOrderEntry = class {
 					}, 6);
 					frappe.set_route('sales-order-entry-view', r.message.name);
 				}
-			}
-		});
+		}
+	}
+
+	/** The commercial values of the lines and the cash discount, for the Reason for Change rule. */
+	_commercial_state() {
+		const rows = (this.items || []).filter((it) => it.item_code).map((it) => [
+			it.item_code, flt(it.qty), flt(it.custom_selling_price, 2), flt(it.flat_discount, 2),
+			flt(it.offer, 2), flt(it.additional_discount, 2),
+		]);
+		rows.sort((a, b) => (a[0] > b[0] ? 1 : a[0] < b[0] ? -1 : a[1] - b[1]));
+		return JSON.stringify([rows, flt(this.cash_discount_field && this.cash_discount_field.get_value(), 2)]);
+	}
+
+	_ask_change_reason(send) {
+		frappe.prompt(
+			[{ fieldtype: 'Small Text', fieldname: 'reason', label: __('Reason for Change'), reqd: 1 }],
+			(v) => send(v.reason),
+			__('This order differs from its Quotation'),
+			__('Save')
+		);
 	}
 
 	load_recent_orders() {

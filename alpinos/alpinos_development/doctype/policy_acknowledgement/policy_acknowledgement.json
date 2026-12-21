@@ -1,0 +1,282 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-08 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "company",
+  "onboarding",
+  "ack_col_2",
+  "policy",
+  "policy_name",
+  "policy_category",
+  "policy_version",
+  "version",
+  "effective_from",
+  "assignment_section",
+  "assigned_on",
+  "assignment_source",
+  "is_update",
+  "mandatory",
+  "assignment_col_2",
+  "holiday_list",
+  "due_date",
+  "due_on",
+  "is_current",
+  "acknowledgement_section",
+  "is_read",
+  "acknowledgement_status",
+  "acknowledged_on",
+  "acknowledgement_source",
+  "acknowledgement_col_2",
+  "status_changed_on",
+  "employee_overdue_email_sent_on",
+  "hr_overdue_email_sent_on",
+  "opened_attachments"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "onboarding",
+   "fieldtype": "Check",
+   "label": "Assigned at First ERP Login",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ack_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "policy",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Policy",
+   "options": "Company Policy",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "policy_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Policy Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_category",
+   "fieldtype": "Link",
+   "label": "Policy Category",
+   "options": "Policy Category",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_version",
+   "fieldtype": "Link",
+   "label": "Policy Version Record",
+   "options": "Company Policy Version",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "Policy Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "label": "Effective From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_section",
+   "fieldtype": "Section Break",
+   "label": "Assignment"
+  },
+  {
+   "fieldname": "assigned_on",
+   "fieldtype": "Datetime",
+   "label": "Policy Assigned On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_source",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Assignment Source",
+   "options": "First ERP Login\nNew Policy\nPolicy Update\nDepartment Change\nDesignation Change\nEmployment Type Change\nCompany Change\nAssignment Criteria Update\nSystem – Initial Rollout",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_update",
+   "fieldtype": "Check",
+   "label": "Updated Policy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mandatory",
+   "fieldtype": "Check",
+   "label": "Mandatory Acknowledgement",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "holiday_list",
+   "fieldtype": "Link",
+   "label": "Assigned Holiday List",
+   "options": "Holiday List",
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "label": "Acknowledgement Due Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_on",
+   "fieldtype": "Datetime",
+   "label": "Acknowledgement Due Date & Time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_current",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Currently Applicable",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledgement_section",
+   "fieldtype": "Section Break",
+   "label": "Acknowledgement"
+  },
+  {
+   "fieldname": "is_read",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Read",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledgement_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Acknowledgement Status",
+   "options": "Pending\nOverdue\nCompleted\nNot Required\nSuperseded\nNo Longer Applicable",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledged_on",
+   "fieldtype": "Datetime",
+   "label": "Acknowledged On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledgement_source",
+   "fieldtype": "Select",
+   "label": "Acknowledgement Source",
+   "options": "\nEmployee\nSystem – Initial Rollout",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledgement_col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status_changed_on",
+   "fieldtype": "Datetime",
+   "label": "Status Changed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee_overdue_email_sent_on",
+   "fieldtype": "Datetime",
+   "label": "Employee Overdue Email Sent On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hr_overdue_email_sent_on",
+   "fieldtype": "Datetime",
+   "label": "HR Overdue Email Sent On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "opened_attachments",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Opened Attachments",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-08 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Policy Acknowledgement",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee_name"
+}

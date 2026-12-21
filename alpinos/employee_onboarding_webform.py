@@ -229,9 +229,13 @@ def _notify_hr_webform_submitted(onboarding_doc):
 		from frappe.utils import get_url
 		from alpinos.attendance_alerts import _get_hr_manager_recipients
 
-		recipients = _get_hr_manager_recipients() or []
-		if "hr@alpinohealthfoods.com" not in recipients:
-			recipients.append("hr@alpinohealthfoods.com")
+		# HR Managers of the joinee's company (enabled, not Administrator), plus that
+		# company's HR mailbox.
+		company = onboarding_doc.get("company")
+		recipients = _get_hr_manager_recipients(company or None) or []
+		hr_mailbox = (company and frappe.db.get_value("Company", company, "custom_hr_email")) or "hr@alpinohealthfoods.com"
+		if hr_mailbox not in recipients:
+			recipients.append(hr_mailbox)
 		recipients = [r for r in recipients if r]
 		if not recipients:
 			return

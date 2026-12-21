@@ -5,6 +5,15 @@ from frappe import _
 from frappe.utils import cint, flt, getdate
 from math import ceil, floor
 
+from alpinos.company_scope.helpers import (
+	assert_company,
+	assert_open,
+	current_company,
+	has_company_role,
+	restrict_company,
+	scope_companies,
+	tagged_names,
+)
 from alpinos.save_safety import raise_if_undone
 
 
@@ -24,17 +33,39 @@ def _norm_state(value):
 
 
 def _resolve_company(preferred=None):
+	"""The company the page asked for, if the user works in it; else the active company."""
 	company = (preferred or "").strip()
 	if company:
-		return company
-	if DEFAULT_SO_COMPANY and frappe.db.exists("Company", DEFAULT_SO_COMPANY):
-		return DEFAULT_SO_COMPANY
-	company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value(
-		"Global Defaults", "default_company"
-	)
+		members = scope_companies(narrow=False)
+		if members is None or company in members:
+			return company
+	company = current_company()
 	if company:
 		return company
 	return frappe.db.get_value("Company", {"name": ("!=", "")}, "name", order_by="creation asc")
+
+
+def _price_list_for_company(company, customer=None, current=None):
+	"""A selling Price List the order may carry in its company (Price List is tagged).
+
+	The global default (Selling Settings) is kept while it is usable there; otherwise the
+	customer's default, else the first enabled selling list tagged for the company or untagged.
+	"""
+
+	def usable(pl):
+		return bool(pl) and bool(frappe.db.get_value("Price List", pl, "enabled")) and bool(
+			tagged_names("Price List", [pl], company)
+		)
+
+	if not company or usable(current):
+		return current
+	default = frappe.db.get_value("Customer", customer, "default_price_list") if customer else None
+	if usable(default):
+		return default
+	for pl in frappe.get_all("Price List", {"enabled": 1, "selling": 1}, pluck="name", order_by="name"):
+		if usable(pl):
+			return pl
+	return current
 
 
 def _resolve_default_warehouse(company):
@@ -658,6 +689,7 @@ def backfill_so_product_images(only_missing=1, commit=True):
 
 	Run: bench --site <site> execute alpinos.sales_order_api.backfill_so_product_images
 	"""
+	# company-scope: n/a (System Manager one-off backfill of Item images on every order line)
 	if frappe.session.user != "Administrator" and "System Manager" not in frappe.get_roles():
 		frappe.throw(_("Only an Administrator / System Manager can run this."), frappe.PermissionError)
 	only_missing = cint(only_missing)
@@ -1413,6 +1445,9 @@ def get_opportunity_line_pricing(opportunity_from, party_name, item_code):
 	}
 	if not opportunity_from or not party_name or not item_code:
 		return out
+	# A party not tagged to the user's companies has no pricing to show.
+	if opportunity_from in ("Buyer Master", "Customer") and not tagged_names(opportunity_from, [party_name]):
+		return out
 
 	if opportunity_from == "Buyer Master":
 		cust = frappe.db.get_value("Buyer Master", party_name, "customer")
@@ -1526,6 +1561,8 @@ def get_box_rounding_mode(customer=None, site_name=None, customer_type=None):
 
 	Precedence: Box Conversion Exclusion -> 'exclude'; else the Alpino Customer Type's
 	Round Up / Round Down (Round Up wins); else 'decimal'."""
+	if customer and not tagged_names("Customer", [customer]):
+		customer = None
 	# 'exclude' behaves like decimal but also skips the whole-box qty-multiple rule
 	if _buyer_excludes_box_conversion(customer, site_name):
 		return "exclude"
@@ -1681,6 +1718,7 @@ def _populate_so_from_entry(so, customer, order_type, company, items, cash_disco
 	so.customer = customer
 	so.order_type = order_type
 	so.company = _resolve_company(company)
+	so.selling_price_list = _price_list_for_company(so.company, customer, so.get("selling_price_list"))
 	default_warehouse = _resolve_default_warehouse(so.company)
 	so.delivery_date = delivery_date
 	if po_no:
@@ -1774,20 +1812,8 @@ def _populate_so_from_entry(so, customer, order_type, company, items, cash_disco
 			}
 		)
 
-		flat_discount = flt(calc.get("flat_discount"))
-		if customer and item_code:
-			from alpinos.sales_order_offline_buyer import (
-				update_offline_buyer_margin_if_changed,
-				upsert_buyer_catalog_selling_rate,
-			)
-			update_offline_buyer_margin_if_changed(customer, item_code, flat_discount)
-			# keep the buyer catalogue in sync with the line's Selling Price
-			# (creating it when the buyer has none, else the price falls back to MRP)
-			upsert_buyer_catalog_selling_rate(
-				customer, item_code,
-				flt(item.get("custom_selling_price") or item.get("selling_price") or calc.get("selling_price") or 0, 2),
-				mrp=flt(item.get("custom_customer_mrp")),
-			)
+		# The buyer catalogue follows the line's price per SKU + MRP once the order is
+		# submitted (alpinos.sales_mrp.update_buyer_catalog_on_submit), never on a draft save.
 
 		row = {
 			"item_code": item_code,
@@ -1881,7 +1907,7 @@ def create_sales_order(customer, order_type, company, items, cash_discount=0,
                        taxes_and_charges=None, po_no=None, po_expiry_date=None, site_name=None,
                        from_quotation=None, po_no_for_pdf=None,
                        submit_now=1, ecom_fields=None, billing_gstin=None, rl_no_invoice=None,
-                       only_invoice=None):
+                       only_invoice=None, change_reason=None):
 	"""Create a Sales Order from the custom entry page.
 	ecom_fields (JSON): optional offline Modern-Trade extra fields (channel='Offline').
 	billing_gstin (#24): Billing GST No. for a Registered-Business buyer."""
@@ -1892,6 +1918,8 @@ def create_sales_order(customer, order_type, company, items, cash_discount=0,
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 	so = frappe.new_doc("Sales Order")
+	# a commercial change on an order from a Quotation needs its reason (offline_sales.so_handoff)
+	so.flags.change_reason = change_reason
 	_populate_so_from_entry(
 		so, customer, order_type, company, items, cash_discount,
 		delivery_date, dispatch_date, freebies, scheme_items,
@@ -1899,6 +1927,7 @@ def create_sales_order(customer, order_type, company, items, cash_discount=0,
 		billing_address, shipping_address, taxes_and_charges, po_no, po_expiry_date, site_name,
 		from_quotation, po_no_for_pdf,
 	)
+	assert_company(so.company, "Sales Order", "create")
 	if billing_gstin and so.meta.has_field("custom_billing_gstin"):
 		so.custom_billing_gstin = (billing_gstin or "").strip().upper()
 	_apply_rl_no_invoice(so, rl_no_invoice)
@@ -1934,7 +1963,7 @@ def update_sales_order(name, customer, order_type, company, items, cash_discount
                        additional_units_damage=0, billing_address=None, shipping_address=None,
                        taxes_and_charges=None, po_no=None, po_expiry_date=None, site_name=None,
                        from_quotation=None, po_no_for_pdf=None, ecom_fields=None, billing_gstin=None,
-                       rl_no_invoice=None, only_invoice=None):
+                       rl_no_invoice=None, only_invoice=None, change_reason=None):
 	"""Rewrite a draft Sales Order from the entry page (edit mode). Child tables
 	are rebuilt from the payload; owner, docstatus and the workflow status are
 	left untouched. ecom_fields (JSON): optional offline Modern-Trade extra fields.
@@ -1944,8 +1973,10 @@ def update_sales_order(name, customer, order_type, company, items, cash_discount
 	)
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("write")
+	assert_company(so, ptype="write")
 	if so.docstatus != 0:
 		frappe.throw(_("Only draft Sales Orders can be edited from the entry page."))
+	so.flags.change_reason = change_reason
 
 	so.set("items", [])
 	so.set("custom_marketing_freebies", [])
@@ -1958,6 +1989,7 @@ def update_sales_order(name, customer, order_type, company, items, cash_discount
 		billing_address, shipping_address, taxes_and_charges, po_no, po_expiry_date, site_name,
 		from_quotation, po_no_for_pdf,
 	)
+	assert_company(so, ptype="write")
 	if billing_gstin and so.meta.has_field("custom_billing_gstin"):
 		so.custom_billing_gstin = (billing_gstin or "").strip().upper()
 	_apply_rl_no_invoice(so, rl_no_invoice)
@@ -2004,6 +2036,7 @@ def get_so_entry_payload(sales_order):
 	"""Prefill payload for the entry page from an existing Sales Order (Edit / Duplicate)."""
 	doc = frappe.get_doc("Sales Order", sales_order)
 	doc.check_permission("read")
+	assert_open(doc)
 
 	items = []
 	for row in doc.items or []:
@@ -2155,6 +2188,7 @@ def get_sales_order_entry_view_payload(sales_order):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 	doc = frappe.get_doc("Sales Order", sales_order)
+	assert_open(doc)
 	meta_so = frappe.get_meta("Sales Order")
 	permitted_parent = set(meta_so.get_permitted_fieldnames(permission_type="read") or [])
 	parent_src = doc.as_dict()
@@ -2325,11 +2359,20 @@ def get_sales_order_entry_list(
 		filters["custom_workflow_status"] = str(workflow_status).strip()
 	if company:
 		filters["company"] = str(company).strip()
+	filters = restrict_company(filters, "Sales Order")
 	if customer:
 		filters["customer"] = str(customer).strip()
 	# Changes(HP) #108: Only Invoice = Yes / No (blank = both)
 	if (only_invoice or "") in ("Yes", "No") and frappe.db.has_column("Sales Order", "custom_only_invoice"):
 		filters["custom_only_invoice"] = 1 if only_invoice == "Yes" else ["!=", 1]
+	# Offline Sales: with manager scoping on, a Sales Admin's list opens on the Buyers they are
+	# Secondary POC of; Show All lifts it. List scope only, never permission.
+	if not show_all and channel != "E-com":
+		from alpinos.offline_sales.access import sa_default_buyers
+
+		_sa_buyers = sa_default_buyers()
+		if _sa_buyers is not None:
+			filters["custom_offline_buyer_master"] = ["in", _sa_buyers or ["__no_buyer__"]]
 
 	# Optional: filter by Additional Units – Damage (`custom_additional_units_damage`).
 	_aug = (additional_units_damage_filter or "").strip().lower()
@@ -2361,7 +2404,6 @@ def get_sales_order_entry_list(
 	# finished orders (Dispatched, Forced Dispatched, Completed, Forced Completed) and
 	# Cancelled / Rejected ones are hidden unless "Show All" (Changes(HP) #17, #37). An
 	# explicit UI status filter is respected.
-	_roles = set(frappe.get_roles())
 	_warehouse_roles = {"Warehouse Manager", "Warehouse Admin"}
 	_override_roles = {
 		"System Manager",
@@ -2370,7 +2412,17 @@ def get_sales_order_entry_list(
 		"Sales Manager",
 		"Sales User",
 	}
-	if (_roles & _warehouse_roles) and not (_roles & _override_roles):
+	_companies = scope_companies("Sales Order")
+	if _companies is None:
+		_roles = set(frappe.get_roles())
+		_warehouse_only = bool(_roles & _warehouse_roles) and not (_roles & _override_roles)
+	else:
+		# company-wise roles: warehouse-only in any company listed
+		_warehouse_only = any(
+			has_company_role(_warehouse_roles, c) and not has_company_role(_override_roles, c)
+			for c in _companies
+		)
+	if _warehouse_only:
 		if "custom_workflow_status" not in filters:  # respect an explicit UI status filter
 			_hidden = ["Draft"]  # Draft is never shown to the warehouse
 			if not show_all:
@@ -2547,12 +2599,22 @@ def _attach_so_list_row_extras(rows):
 		r["invoice_downloaded"] = 1 if meta.get("custom_invoice_downloaded") else 0
 		r["asn_details"] = asn_map.get(r.name) or []
 
+	# Opportunity to SO doc Section 8: Payment Status / Payment Attachments of the linked
+	# Quotation, read live (the Accounts layout shows them)
+	from alpinos.offline_sales.accounts_view import payment_columns
+
+	pay = payment_columns(names)
+	for r in rows:
+		r.update(pay.get(r.name) or {"payment_status": "", "payment_proof_count": 0, "has_quotation": False})
+
 @frappe.whitelist()
 def get_pick_list_mapping_data(sales_order, remaining_only=0):
 	"""Build the Pick List skeleton for a Sales Order.
 	remaining_only=1 reduces each location's qty by what's already committed on existing
 	Pick Lists and drops fully-covered rows (the "Create PL for Remaining Qty" flow)."""
-	so = _ensure_so_packed_items(frappe.get_doc("Sales Order", sales_order))
+	so = frappe.get_doc("Sales Order", sales_order)
+	assert_open(so)
+	so = _ensure_so_packed_items(so)
 
 	_ct = (so.get("order_type") or "")
 	pick_list = frappe._dict({
@@ -2618,6 +2680,9 @@ def get_pick_list_mapping_data(sales_order, remaining_only=0):
 			"custom_source_table": source_table,
 			"custom_conversion_factor": factor,
 			"custom_bundle_parent": bundle_parent or "",
+			# Multiple MRP: the order line's MRP shows under the SKU from the first draw of a
+			# new Pick List (a bundle component's line is the bundle's, so it has none).
+			"order_mrp": 0 if (bundle_parent or source_table != "Items") else flt(item_row.get("custom_customer_mrp")),
 			"custom_sku_no": item_info.get("custom_sku_no") or "",
 			# Changes(HP) #55: the FSN rides from the moment the Pick List is being built,
 			# not only once it exists. This mapping is what the entry page draws a NEW pick
@@ -2714,6 +2779,7 @@ def get_so_pick_list_status(sales_order):
 		return {"fully_picked": False, "has_draft": False, "draft_name": None}
 		
 	so = frappe.get_doc("Sales Order", sales_order)
+	assert_open(so)
 	
 	# 1. Calculate ordered qtys
 	ordered_qtys = {}

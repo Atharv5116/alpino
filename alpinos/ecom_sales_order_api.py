@@ -17,6 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
+from alpinos.company_scope.helpers import assert_company, assert_open, company_filters
 from alpinos.ecom_sales_order_custom_fields import CHANNEL_ECOM, is_modern_trade
 from alpinos.save_safety import raise_if_undone
 from alpinos.sales_order_api import (
@@ -87,8 +88,12 @@ def get_ecom_buyer_for_customer(customer):
 
 
 @frappe.whitelist()
-def get_ecom_item_defaults(customer, item_code):
-	"""SKU defaults for an e-com order row: MRP, box factor, GST %, margin, name."""
+def get_ecom_item_defaults(customer, item_code, mrp=None):
+	"""SKU defaults for an e-com order row: MRP, box factor, GST %, margin, name.
+
+	A SKU in the Item MRP table (Multiple MRP FRD 4): the MRP comes only from that table (its
+	one MRP, or `mrp` once the user picks one) and the margin only from the buyer's catalogue
+	row for that MRP; with none, margin and selling price stay blank (price_found = 0)."""
 	# Buyer-specific pricing — restrict to order creators (avoid RPC price leak).
 	if not frappe.has_permission("Sales Order", "create"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
@@ -97,6 +102,24 @@ def get_ecom_item_defaults(customer, item_code):
 	item = frappe.db.get_value(
 		"Item", item_code, ["item_name", "custom_gst_percent"], as_dict=True
 	) or {}
+	from alpinos import item_mrp as IM
+
+	if IM.applicable(item_code).tracked:
+		options = IM.get_sales_mrp_options(item_code)
+		chosen = IM.q(mrp) if mrp not in (None, "") else flt(options.get("default"))
+		rate = (get_offline_buyer_item_rate(customer, item_code, mrp=chosen) if (customer and chosen) else None) or {}
+		found = rate.get("rate") is not None
+		return {
+			"item_code": item_code,
+			"item_name": item.get("item_name") or "",
+			"mrp": chosen,
+			"margin_percent": flt(rate.get("margin_percent")) if found else 0,
+			"selling_price": flt(rate.get("rate")) if found else 0,
+			"price_found": 1 if found else 0,
+			"mrp_options": options,
+			"gst_percent": flt(item.get("custom_gst_percent")),
+			"box_factor": flt(get_box_conversion_factor(item_code, strict=1)),
+		}
 	rate = get_offline_buyer_item_rate(customer, item_code) or {}
 	mrp = flt(rate.get("mrp"))
 	margin = flt(rate.get("margin_percent"))
@@ -134,8 +157,11 @@ def backfill_ecom_flags_from_buyer_master():
 		("custom_partial_order_allowed", "partial_order_allowed"),
 		("custom_gst_exclusive_buyer", "gst_exclusive_buyer"),
 	]
+	# Only orders of the companies the user may write in (narrowed to the active one).
 	names = frappe.get_all(
-		"Sales Order", filters={"custom_channel": "E-com", "docstatus": ["<", 2]}, pluck="name"
+		"Sales Order",
+		filters={"custom_channel": "E-com", "docstatus": ["<", 2], **company_filters("Sales Order", ptype="write")},
+		pluck="name",
 	)
 	changed = 0
 	for name in names:
@@ -420,6 +446,7 @@ def create_ecom_sales_order(customer, order_type, company, items, flags=None,
 		dispatch_date, delivery_by_date, po_number, po_expiry_date,
 		site_name, billing_address, shipping_address, taxes_and_charges,
 	)
+	assert_company(so.company, "Sales Order", "create")
 	_apply_sticker_attachments(so, sticker_attachments)
 	_apply_rl_no_invoice(so, rl_no_invoice)
 	_apply_only_invoice(so, only_invoice)
@@ -446,6 +473,7 @@ def update_ecom_sales_order(name, customer, order_type, company, items, flags=No
 
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("write")
+	assert_company(so, ptype="write")
 	if so.docstatus != 0:
 		frappe.throw(_("Only draft Sales Orders can be edited from the entry page."))
 
@@ -462,6 +490,7 @@ def update_ecom_sales_order(name, customer, order_type, company, items, flags=No
 		dispatch_date, delivery_by_date, po_number, po_expiry_date,
 		site_name, billing_address, shipping_address, taxes_and_charges,
 	)
+	assert_company(so, ptype="write")
 	_apply_sticker_attachments(so, sticker_attachments)
 	_apply_rl_no_invoice(so, rl_no_invoice)
 	_apply_only_invoice(so, only_invoice)
@@ -476,6 +505,7 @@ def get_ecom_so_entry_payload(sales_order):
 	"""Prefill payload for the e-com entry page (Edit drafts / Duplicate)."""
 	doc = frappe.get_doc("Sales Order", sales_order)
 	doc.check_permission("read")
+	assert_open(doc)
 
 	items = []
 	for row in doc.items or []:

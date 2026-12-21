@@ -1,4 +1,7 @@
 <style>
+	/* Changes(HP) #69 */
+	.so-view-kv-pair { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+	.so-view-kv-pair > .so-view-kv { flex: 1 1 360px; min-width: 0; margin-bottom: 0; }
 .sales-order-entry-view.so-view-shell {
 	padding: 8px 0 24px;
 }
@@ -119,6 +122,11 @@
 	<!-- 1. Customer Details -->
 	<div class="so-view-card">
 		<h5 class="so-view-section-title alp-section-title">Customer Details</h5>
+		<!-- #26 field order: Customer Name, Purchase Order #, Site Name, GST No.,
+		     Billing Address, Shipping Address, Dispatch Date, Customer Type, Created On, then the rest.
+		     Changes(HP) #69: the twelve fields in two groups of six, side by side (one under the
+		     other on a narrow screen), so the section is half as tall. -->
+		<div class="so-view-kv-pair">
 		<table class="table table-bordered so-view-kv">
 			<tbody>
 				<!-- #26 field order: Customer Name, Purchase Order #, Site Name, GST No.,
@@ -129,6 +137,10 @@
 				<tr data-row="tax_id"><td class="text-muted">Billing GST No.</td><td class="v-tax-id">—</td></tr>
 				<tr data-row="address_display"><td class="text-muted">Billing Address</td><td class="v-billing so-view-address">—</td></tr>
 				<tr data-row="shipping_address"><td class="text-muted">Shipping Address</td><td class="v-shipping so-view-address">—</td></tr>
+			</tbody>
+		</table>
+		<table class="table table-bordered so-view-kv">
+			<tbody>
 				<tr data-row="custom_dispatch_date"><td class="text-muted">Dispatch Date</td><td class="v-dispatch-date">—</td></tr>
 				<tr data-row="order_type"><td class="text-muted">Customer Type</td><td class="v-order-type">—</td></tr>
 				<tr data-row="creation"><td class="text-muted">Created On</td><td class="v-created-on">—</td></tr>
@@ -138,6 +150,7 @@
 				<tr class="v-ecom-flags-row" style="display: none;"><td class="text-muted">Order Flags</td><td class="v-ecom-flags">—</td></tr>
 			</tbody>
 		</table>
+		</div>
 	</div>
 
 	<!-- 2. Order Items Details -->
@@ -263,5 +276,52 @@
 				<tr data-row="rounded_total"><td class="text-muted"><strong>Net Total</strong></td><td class="text-right v-rounded-total"><strong>—</strong></td></tr>
 			</tbody>
 		</table>
+	</div>
+
+	<!-- 7. Activity / Change Trail (sections 16-18, 21) -->
+	<div class="sec-activity-trail so-view-card" style="display: none;">
+		<h5 class="so-view-section-title alp-section-title">Activity / Change Trail</h5>
+		<div class="text-muted" style="margin:-6px 0 10px; font-size:12px;">
+			What happened inside this Sales Order, including while it was a Draft.
+		</div>
+		<div class="v-activity-trail-wrap" style="overflow-x:auto;">
+			<table class="table table-bordered so-view-table v-activity-trail">
+				<thead>
+					<tr>
+						<th style="min-width:140px;">Date &amp; Time</th>
+						<th style="min-width:150px;">Changed By</th>
+						<th style="min-width:110px;">Role</th>
+						<th style="min-width:100px;">Action</th>
+						<th style="min-width:130px;">Field</th>
+						<th style="min-width:120px;">Item / SKU</th>
+						<th style="min-width:120px;">Previous</th>
+						<th style="min-width:120px;">New</th>
+					</tr>
+				</thead>
+				<tbody></tbody>
+			</table>
+		</div>
+	</div>
+
+	<!-- 8. Previous Sales Orders (sections 19-21) - navigation only, kept apart from the trail -->
+	<div class="sec-previous-orders so-view-card" style="display: none;">
+		<h5 class="so-view-section-title alp-section-title">Previous Sales Orders</h5>
+		<div class="text-muted" style="margin:-6px 0 10px; font-size:12px;">
+			Other Sales Orders for this Buyer. For quick navigation only.
+		</div>
+		<div class="v-previous-orders-wrap" style="overflow-x:auto;">
+			<table class="table table-bordered so-view-table v-previous-orders">
+				<thead>
+					<tr>
+						<th style="min-width:150px;">Sales Order</th>
+						<th style="min-width:110px;">Order Date</th>
+						<th style="min-width:120px;" class="text-right">Grand Total</th>
+						<th style="min-width:140px;">Status</th>
+						<th style="min-width:150px;">Created By</th>
+					</tr>
+				</thead>
+				<tbody></tbody>
+			</table>
+		</div>
 	</div>
 </div>

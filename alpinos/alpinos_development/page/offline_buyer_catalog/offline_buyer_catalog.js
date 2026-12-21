@@ -9,6 +9,15 @@ frappe.pages['offline-buyer-catalog'].on_page_load = function (wrapper) {
 	window.obi_page = new OfflineBuyerCatalogPage(page);
 };
 
+// Changes(HP) #136: "Set Up Buyer Catalog" on a Buyer Master lands here with the buyer and opens
+// its catalog directly (created and linked when it has none)
+frappe.pages['offline-buyer-catalog'].on_page_show = function () {
+	const opts = frappe.route_options || {};
+	if (!opts.buyer_master || !window.obi_page) return;
+	frappe.route_options = null;
+	window.obi_page.open_for_buyer(opts.buyer_master);
+};
+
 function flt(val, precision) {
 	const n = parseFloat(val) || 0;
 	return precision !== undefined ? parseFloat(n.toFixed(precision)) : n;
@@ -133,6 +142,51 @@ var OfflineBuyerCatalogPage = class {
 				(r.party_owner || '').toLowerCase().includes(q)
 			);
 		this._render_records_table(filtered);
+	}
+
+	// Changes(HP) #136: the buyer's catalog, opened from its Buyer Master. A new buyer (no catalog
+	// items, no Sales Order yet) gets the SKUs of its first Quotation preselected: only the Flat
+	// Discount % is left to enter before Save.
+	open_for_buyer(buyer_master) {
+		frappe.call({
+			method: 'alpinos.offline_buyer_api.catalog_for_buyer',
+			args: { buyer_master },
+			freeze: true,
+			freeze_message: __('Opening Buyer Catalog…'),
+			callback: (r) => {
+				if (r.exc || !r.message) return;
+				const m = r.message;
+				this._preselect = (m.preselect || []).length ? m : null;
+				if (m.created) {
+					frappe.show_alert({ message: __('Buyer Catalog {0} created for {1}.', [m.name, buyer_master]), indicator: 'green' });
+				}
+				this._load_records(() => {
+					const full = this._all_records.find((row) => row.name === m.name);
+					this._open_record(full || { name: m.name, offline_buyer_master: buyer_master });
+				});
+			},
+		});
+	}
+
+	_apply_preselect(list) {
+		let picked = 0;
+		(list || []).forEach((p) => {
+			const rows = this.all_rows.filter((r) => r.item_code === p.item_code);
+			if (!rows.length) return;
+			let row = rows.find((r) => r.mrp_fixed && Math.abs(flt(r.mrp) - flt(p.mrp)) < 0.005);
+			if (!row && rows.length === 1 && !rows[0].mrp_fixed) {
+				row = rows[0];
+				if (flt(p.mrp) > 0) {
+					row.mrp = flt(p.mrp);
+					row.selling_rate = flt(row.mrp * (1 - flt(row.margin_percent) / 100), 2);
+				}
+			}
+			if (row && !row.selected) {
+				row.selected = true;
+				picked++;
+			}
+		});
+		return picked;
 	}
 
 	_show_new_dialog() {
@@ -422,6 +476,18 @@ var OfflineBuyerCatalogPage = class {
 				this.all_rows = r.message || [];
 				this._dirty = false;
 				this._update_dirty_badge();
+				const pre = this._preselect;
+				if (pre && this._current_record && pre.name === this._current_record.name) {
+					this._preselect = null;
+					const picked = this._apply_preselect(pre.preselect);
+					if (picked) {
+						this._mark_dirty();
+						frappe.show_alert({
+							message: __('{0} SKU(s) from Quotation {1} are selected. Enter the Flat Discount % and Save.', [picked, pre.quotation]),
+							indicator: 'blue',
+						}, 10);
+					}
+				}
 				this._load_parent_group_filter();
 				this._set_status('');
 			}
@@ -485,16 +551,21 @@ var OfflineBuyerCatalogPage = class {
 			const mrgn = row.margin_percent > 0 ? row.margin_percent : '';
 			const rate = row.selling_rate  > 0 ? flt(row.selling_rate, 2) : '';
 
+			// Multiple MRP (FRD 3): one row per SKU + MRP; the MRP comes from the Item MRP table.
+			const fixed = row.mrp_fixed ? `readonly title="${__('From the Item MRP table')}"` : '';
+			const tag = row.mrp_fixed && !row.mrp_active
+				? `<div class="text-muted" style="font-size:11px;">${__('MRP not active, price kept')}</div>`
+				: (row.multiple ? `<div style="font-size:11px;color:var(--orange-600);">${__('Multiple MRP')}</div>` : '');
 			tbody.append(`
-<tr data-code="${row.item_code}" class="${sel}">
+<tr data-code="${frappe.utils.escape_html(row.row_key || row.item_code)}" class="${sel}">
   <td class="col-chk"><input type="checkbox" class="obi-row-chk" ${chk} /></td>
   <td class="col-no text-muted">${idx + 1}</td>
-  <td class="col-code">${row.item_code}</td>
+  <td class="col-code">${row.item_code}${tag}</td>
   <td class="col-name">${row.item_name}</td>
   <td class="col-group">${row.item_group || ''}</td>
   <td class="col-mrp">
     <input type="number" class="form-control obi-mrp"
-           value="${mrp}" min="0" step="0.01" placeholder="0.00" />
+           value="${mrp}" min="0" step="0.01" placeholder="0.00" ${fixed} />
   </td>
   <td class="col-margin">
     <input type="number" class="form-control obi-margin"
@@ -638,7 +709,8 @@ var OfflineBuyerCatalogPage = class {
 				let mrp    = flt($tr.find('.obi-mrp').val());
 				let margin = flt($tr.find('.obi-margin').val());
 
-				if (bulk_mrp    !== '') { mrp    = flt(bulk_mrp);    $tr.find('.obi-mrp').val(mrp); }
+				// an MRP from the Item MRP table is never overwritten in bulk
+				if (bulk_mrp    !== '' && !$tr.find('.obi-mrp').prop('readonly')) { mrp = flt(bulk_mrp); $tr.find('.obi-mrp').val(mrp); }
 				if (bulk_margin !== '') { margin = flt(bulk_margin);  $tr.find('.obi-margin').val(margin); }
 
 				const rate = this._calc_rate(mrp, margin);
@@ -982,8 +1054,8 @@ var OfflineBuyerCatalogPage = class {
 		});
 	}
 
-	_patch_model(item_code, patch) {
-		const row = this.all_rows.find(r => r.item_code === item_code);
+	_patch_model(key, patch) {
+		const row = this.all_rows.find(r => (r.row_key || r.item_code) === key);
 		if (row) Object.assign(row, patch);
 	}
 

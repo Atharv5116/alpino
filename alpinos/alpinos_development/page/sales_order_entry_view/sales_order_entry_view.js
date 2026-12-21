@@ -42,6 +42,13 @@ var SalesOrderEntryView = class {
 		// idempotent — clear existing buttons/menu first so the action bar never accumulates duplicates
 		this.page.clear_inner_toolbar && this.page.clear_inner_toolbar();
 		this.page.clear_menu && this.page.clear_menu();
+		// Changes(HP) #68: a Sales Officer gets five plain buttons and nothing else
+		this._officer = frappe.user.has_role('Sales Officer')
+			&& !['Sales Manager', 'Sales Admin', 'System Manager'].some((r) => frappe.user.has_role(r));
+		if (this._officer) {
+			this.setup_officer_toolbar();
+			return;
+		}
 		this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
 		this.page.add_menu_item(__('Download PDF'), () => this.download_default_print_pdf());
 		// E-com orders -> e-com list
@@ -99,72 +106,39 @@ var SalesOrderEntryView = class {
 		}
 		// submitted orders only; server blocks with the linked Pick List / Delivery Note ID while active
 		// Changes(HP) #100: a cancellation needs a reason, kept on the order (the server refuses a blank one)
-		this.btn_cancel_so = this.page.add_inner_button(__('Cancel Order'), () => {
-			const me = this;
-			const d = new frappe.ui.Dialog({
-				title: __('Cancel Sales Order {0}', [me._so_name]),
-				fields: [{
-					fieldtype: 'Small Text',
-					fieldname: 'reason',
-					label: __('Reason for Cancellation'),
-					reqd: 1,
-				}],
-				primary_action_label: __('Cancel Order'),
-				primary_action(values) {
-					const reason = (values.reason || '').trim();
-					if (!reason) {
-						frappe.msgprint(__('Please enter a reason for cancellation.'));
-						return;
-					}
-					d.hide();
-					frappe.call({
-						method: 'alpinos.workflow_engine.cancel_document',
-						args: { doctype: 'Sales Order', name: me._so_name, reason: reason },
-						freeze: true,
-						freeze_message: __('Cancelling...'),
-						callback: (r) => {
-							if (r.exc) return;
-							frappe.show_alert({ message: __('Sales Order cancelled'), indicator: 'red' });
-							me.load_order(me._so_name);
-						}
-					});
-				},
-			});
-			d.show();
-		}, __('Order'));
+		this.btn_cancel_so = this.page.add_inner_button(__('Cancel Order'), () => this.cancel_order_dialog(), __('Order'));
 		if (this.btn_cancel_so) this.btn_cancel_so.hide();
 		// Warehouse Admin/Manager only, early stages before a Pick List is submitted
+		// Changes(HP) #21: a rejection needs a reason, which is kept on the order.
 		this.btn_reject_so = this.page.add_inner_button(__('Reject Order'), () => {
 			const me = this;
-			// A reason is mandatory and is stored on the order — the server rejects
-			// a blank one too, so the reason can't be lost by skipping the dialog.
 			const d = new frappe.ui.Dialog({
 				title: __('Reject Sales Order {0}', [me._so_name]),
-				fields: [{
-					fieldtype: 'Small Text',
-					fieldname: 'reason',
-					label: __('Reason for Rejection'),
-					reqd: 1,
-				}],
-				primary_action_label: __('Reject Order'),
-				primary_action(values) {
-					const reason = (values.reason || '').trim();
+				fields: [
+					{
+						fieldname: 'reason', fieldtype: 'Small Text', label: __('Reason for Rejection'), reqd: 1,
+						description: __('Saved on the Sales Order. The order is marked Rejected and cannot be reopened.'),
+					},
+				],
+				primary_action_label: __('Reject'),
+				primary_action(v) {
+					const reason = (v.reason || '').trim();
 					if (!reason) {
-						frappe.msgprint(__('Please enter a reason for rejection.'));
+						frappe.msgprint(__('Enter the reason for rejection.'));
 						return;
 					}
-					d.hide();
-				frappe.call({
-					method: 'alpinos.workflow_engine.reject_sales_order',
-					args: { sales_order: me._so_name, reason: reason },
-					freeze: true,
-					freeze_message: __('Rejecting...'),
-					callback: (r) => {
-						if (r.exc) return;
-						frappe.show_alert({ message: __('Sales Order rejected'), indicator: 'red' });
-						me.load_order(me._so_name);
-					}
-				});
+					frappe.call({
+						method: 'alpinos.workflow_engine.reject_sales_order',
+						args: { sales_order: me._so_name, reason: reason },
+						freeze: true,
+						freeze_message: __('Rejecting...'),
+						callback: (r) => {
+							if (r.exc) return;
+							d.hide();
+							frappe.show_alert({ message: __('Sales Order rejected'), indicator: 'red' });
+							me.load_order(me._so_name);
+						},
+					});
 				},
 			});
 			d.show();
@@ -182,6 +156,64 @@ var SalesOrderEntryView = class {
 			__('Order')
 		);
 		if (this.btn_force_close) this.btn_force_close.hide();
+	}
+
+	/** Changes(HP) #68: Download Sales Order, Edit, Duplicate, Sales Order List, Cancel (red). */
+	setup_officer_toolbar() {
+		const goToList = () => frappe.set_route(
+			this._channel === 'E-com' ? 'ecom-sales-order-entry-list' : 'sales-order-entry-list'
+		);
+		this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
+		this.page.add_inner_button(__('Download Sales Order'), () => this.download_default_print_pdf());
+		this.btn_edit_so = this.page.add_inner_button(__('Edit'), () => {
+			frappe.route_options = { edit_so: this._so_name };
+			frappe.set_route('sales-order-entry');
+		});
+		if (this.btn_edit_so) this.btn_edit_so.hide();
+		this.page.add_inner_button(__('Duplicate'), () => {
+			frappe.route_options = { duplicate_so: this._so_name };
+			frappe.set_route('sales-order-entry');
+		});
+		this.page.add_inner_button(__('Sales Order List'), goToList);
+		this.btn_cancel_so = this.page.add_inner_button(__('Cancel Sales Order'), () => this.cancel_order_dialog());
+		if (this.btn_cancel_so) {
+			this.btn_cancel_so.removeClass('btn-default btn-secondary').addClass('btn-danger');
+			this.btn_cancel_so.hide();
+		}
+	}
+
+	/** Changes(HP) #67 / #100: a Draft is cancelled with the draft cancel, a submitted order
+	 * with cancel_document; both need a reason. The server decides who may. */
+	cancel_order_dialog() {
+		const me = this;
+		const draft = cint(me._docstatus) === 0;
+		const d = new frappe.ui.Dialog({
+			title: __('Cancel Sales Order {0}', [me._so_name]),
+			fields: [{ fieldtype: 'Small Text', fieldname: 'reason', label: __('Reason for Cancellation'), reqd: 1 }],
+			primary_action_label: __('Cancel Order'),
+			primary_action(values) {
+				const reason = (values.reason || '').trim();
+				if (!reason) {
+					frappe.msgprint(__('Please enter a reason for cancellation.'));
+					return;
+				}
+				d.hide();
+				frappe.call({
+					method: draft ? 'alpinos.sales_order_actions.cancel_draft_sales_order' : 'alpinos.workflow_engine.cancel_document',
+					args: draft
+						? { sales_order: me._so_name, reason: reason }
+						: { doctype: 'Sales Order', name: me._so_name, reason: reason },
+					freeze: true,
+					freeze_message: __('Cancelling...'),
+					callback: (r) => {
+						if (r.exc) return;
+						frappe.show_alert({ message: __('Sales Order cancelled'), indicator: 'red' });
+						me.load_order(me._so_name);
+					},
+				});
+			},
+		});
+		d.show();
 	}
 
 	_has_any_role(roles) {
@@ -214,9 +246,14 @@ var SalesOrderEntryView = class {
 				if (docstatus === 0 && status !== 'Cancelled') me.btn_edit_so.show();
 				else me.btn_edit_so.hide();
 			}
+			me._docstatus = docstatus;
 			if (me.btn_cancel_so) {
 				const can_cancel = frappe.model.can_cancel && frappe.model.can_cancel('Sales Order');
-				if (docstatus === 1 && status !== 'Cancelled' && can_cancel) me.btn_cancel_so.show();
+				// Changes(HP) #67: a Draft can be cancelled too (assigned Sales Officer, the Buyer's
+				// POCs, managers; the server decides)
+				const draft_ok = docstatus === 0 && status !== 'Cancelled' && frappe.model.can_write('Sales Order');
+				const submitted_ok = docstatus === 1 && status !== 'Cancelled' && can_cancel && !me._officer;
+				if (draft_ok || submitted_ok) me.btn_cancel_so.show();
 				else me.btn_cancel_so.hide();
 			}
 			const colorMap = {
@@ -248,6 +285,15 @@ var SalesOrderEntryView = class {
 				me.page.clear_indicator();
 			}
 
+			// Changes(HP) #103: a Rejected or Cancelled order takes no further action except
+			// Duplicate (PDF, print and the list stay, they change nothing).
+			if (['Rejected', 'Cancelled'].includes(status) || docstatus === 2) {
+				[me.btn_edit_so, me.btn_cancel_so, me.btn_reject_so, me.btn_force_close, me.btn_future_dispatch]
+					.forEach((b) => b && b.hide());
+				me.page.clear_primary_action();
+				return;
+			}
+
 			const isWarehouse = me._has_any_role(['Warehouse Admin', 'Warehouse Manager', 'System Manager']);
 			// E-Commerce roles are the sales side for E-com orders; server re-checks permission, this only affects visibility
 			const isSales = me._has_any_role([
@@ -274,9 +320,26 @@ var SalesOrderEntryView = class {
 			}
 
 			if (status === 'Draft' && isSales) {
-				// Changes(HP) #117: same action and workflow, only the label differs for an
-				// Only Invoice order (it skips the warehouse)
-				me.page.set_primary_action(me._only_invoice ? __('Submit Order') : __('Send for Warehouse Approval'), () => me.do_submit_order());
+				// Sections 7 and 11 of the 03-10-2026 changes: a Sales Officer builds the
+				// order but the Buyer's Primary or Secondary POC submits it. The server
+				// decides, because authority depends on the Buyer rather than the role.
+				frappe.call({
+					method: 'alpinos.sales_order_authority.submit_authority',
+					args: { sales_order: me._so_name },
+					callback(r) {
+						const a = r.message || {};
+						if (cint(a.can_submit)) {
+							// Changes(HP) #117: same action and workflow, only the label differs for an
+							// Only Invoice order (it skips the warehouse)
+							const label = me._only_invoice ? __('Submit Order') : __('Send for Warehouse Approval');
+							me.page.set_primary_action(label, () => me.do_submit_order());
+						} else if (a.reason) {
+							// Say who does submit it, rather than leaving a dead screen.
+							me.page.clear_primary_action();
+							me.page.set_indicator(__('Awaiting POC submission'), 'orange');
+						}
+					},
+				});
 			} else if (status === 'Warehouse Approval Pending' && isWarehouse) {
 				me.page.set_primary_action(__('Approve Order'), () => me.do_approve());
 			} else if (
@@ -724,6 +787,79 @@ var SalesOrderEntryView = class {
 		$td.closest('tr').show();
 	}
 
+	render_activity_trail() {
+		if (!this._so_name) return;
+		const me = this;
+		frappe.call({
+			method: 'alpinos.sales_order_trail.get_activity_trail',
+			args: { sales_order: this._so_name },
+			callback(r) {
+				const rows = r.message || [];
+				const sec = me.wrapper.find('.sec-activity-trail');
+				const tb = me.wrapper.find('.v-activity-trail tbody').empty();
+				sec.show();
+				if (!rows.length) {
+					tb.append(
+						`<tr><td colspan="8" class="text-muted text-center">${__(
+							'Nothing recorded for this Sales Order yet.'
+						)}</td></tr>`
+					);
+					return;
+				}
+				rows.forEach((d) => {
+					tb.append(`<tr>
+						<td>${me._esc(frappe.datetime.str_to_user(d.changed_on) || d.changed_on || '')}</td>
+						<td>${me._esc(d.changed_by_name || d.changed_by || '')}</td>
+						<td>${me._esc(d.user_role || '—')}</td>
+						<td>${me._esc(d.action || '—')}</td>
+						<td>${me._esc(d.field_label || '—')}</td>
+						<td>${me._esc(d.item_code || '—')}</td>
+						<td>${me._esc(d.previous_value || '—')}</td>
+						<td>${me._esc(d.new_value || '—')}</td>
+					</tr>`);
+					if (d.reason) {
+						tb.append(`<tr><td colspan="8" class="text-muted" style="padding-left:18px;">
+							${__('Reason')}: ${me._esc(d.reason)}</td></tr>`);
+					}
+				});
+			},
+		});
+	}
+
+	render_previous_orders() {
+		if (!this._so_name) return;
+		const me = this;
+		frappe.call({
+			method: 'alpinos.sales_order_trail.get_previous_sales_orders',
+			args: { sales_order: this._so_name },
+			callback(r) {
+				const rows = r.message || [];
+				const sec = me.wrapper.find('.sec-previous-orders');
+				const tb = me.wrapper.find('.v-previous-orders tbody').empty();
+				if (!rows.length) {
+					sec.hide();
+					return;
+				}
+				sec.show();
+				rows.forEach((d) => {
+					// The ID opens that order's own view page, per section 20.
+					const link = `<a href="#" class="v-prev-so-link" data-so="${me._esc(d.name)}">${me._esc(d.name)}</a>`;
+					tb.append(`<tr>
+						<td>${link}</td>
+						<td>${me._esc(frappe.datetime.str_to_user(d.transaction_date) || '')}</td>
+						<td class="text-right">${format_currency(d.grand_total || 0)}</td>
+						<td>${me._esc(d.status || '—')}</td>
+						<td>${me._esc(d.created_by_name || d.owner || '—')}</td>
+					</tr>`);
+				});
+				tb.find('.v-prev-so-link').on('click', function (e) {
+					e.preventDefault();
+					frappe.set_route('sales-order-entry-view', $(this).data('so'));
+				});
+			},
+		});
+	}
+
 	/** Changes(HP) #21 / #100: a rejected or cancelled order shows why, who did it and when, on top. */
 	render_status_note(p) {
 		const w = this.wrapper;
@@ -752,6 +888,10 @@ var SalesOrderEntryView = class {
 		this._only_invoice = cint(p.custom_only_invoice);
 		this.update_actions();
 		this.render_status_note(p);
+		// Sections 16-21: what happened inside THIS order, and -- separately -- which other
+		// orders exist for the Buyer. The document is explicit that the two stay apart.
+		this.render_activity_trail();
+		this.render_previous_orders();
 
 		// Changes(HP) #64: "Name (Buyer ID)"
 		w.find('.v-customer-name').text(

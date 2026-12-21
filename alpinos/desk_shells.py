@@ -17,9 +17,11 @@ HR = "Alpino HRMS"
 # page-name prefixes, checked in order
 _PREFIXES = (
 	(GOODS_INWARD, ("purchase_",)),
-	(HR, ("attendance_batch_", "screening")),
+	(HR, ("attendance_batch_", "screening", "my-policies", "policy-")),
 	(SALES, ("sales-order", "ecom-sales-order", "pick_list_", "delivery_note_", "dispatch", "post-delivery",
-	         "invoice-", "offline-buyer")),
+	         "invoice-", "offline-buyer",
+	         # the Quotation page, opened from the Quotation list and an order's Quotation ID
+	         "quotation-entry")),
 	(STOCK, ("stock-entry-import", "stock-reconciliation-import")),
 	(PRODUCTION, ("production_", "sub_order_", "material_", "filling_", "final_qc_", "bom_master_", "item_master_",
 	              "machine_", "process_", "inventory_adjustment_", "store_planning_")),
@@ -80,10 +82,18 @@ _ITEM_ROLES = {
 	(SALES, "invoice-sync"): _ACCOUNTS,
 	(SALES, "Invoice Sync Log"): _ACCOUNTS,
 	(SALES, "/desk/sales-order/view/report"): _SO_REPORT,
+	# Changes(HP) #140: where standalone Sales Orders are allowed is an admin setting
+	(SALES, "standalone-sales-orders"): ("System Manager",),
 	(HR, "Raven Workspace Member"): _HR_TEAM,
 	(HR, "Leave Allocation"): _HR_TEAM,
 	(HR, "Shift Assignment"): _HR_TEAM,
 	(HR, "Attendance Summary"): _HR_TEAM,
+	# Employee Policy Management 11.2: employees see only Policies
+	(HR, "policy-management"): _HR_TEAM,
+	(HR, "Policy Category"): _HR_TEAM,
+	(HR, "Policy Acknowledgement Report"): _HR_TEAM,
+	# only an HR Manager may run the initial rollout (policy_management.api)
+	(HR, "Policy Settings"): ("HR Manager",),
 }
 # who sees every item a sidebar has, as Administrator does
 _SEES_ALL = "System Manager"
@@ -98,7 +108,10 @@ _ADOPTED_DOCTYPES = ("Data Import",)
 _ADOPTING_SHELLS = (SALES, STOCK, PRODUCTION, GOODS_INWARD, HR)
 # The same for the report views Alpino Sales & Dispatch lists: they belong to ERPNext's Selling
 # and Stock sidebars, so the Sales Order Report link landed in Selling.
-_SALES_DOCTYPES = ("Sales Order", "Pick List", "Delivery Note")
+_SALES_DOCTYPES = ("Sales Order", "Pick List", "Delivery Note", "Opportunity", "Quotation")
+# The policy forms HR opens from Policy Management, so they stay in Alpino HRMS.
+_HR_DOCTYPES = ("Company Policy", "Company Policy Version", "Policy Category", "Policy Acknowledgement",
+                "Policy Announcement", "Policy Settings")
 
 
 def _item_allowed(shell, item, roles):
@@ -184,6 +197,9 @@ def extend_bootinfo(bootinfo):
 	if doctypes is not None and SALES in visible:
 		for doctype in _SALES_DOCTYPES:
 			doctypes[doctype] = SALES
+	if doctypes is not None and HR in visible:
+		for doctype in _HR_DOCTYPES:
+			doctypes[doctype] = HR
 
 	pages = canonical.get("Page")
 	if not pages:

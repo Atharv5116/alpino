@@ -1,0 +1,106 @@
+{
+ "actions": [],
+ "creation": "2026-11-13 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "access_section",
+  "assignment_scope_for_managers",
+  "coverage_html",
+  "buyer_section",
+  "default_primary_pocs",
+  "escalation_hours",
+  "sales_order_section",
+  "quotation_required_for_sales_order",
+  "standalone_sales_order_rules"
+ ],
+ "fields": [
+  {
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "Record Access"
+  },
+  {
+   "fieldname": "assignment_scope_for_managers",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Buyer assignment decides what Sales Managers and Sales Admins see",
+   "description": "On: a Sales Manager sees the buyers they are assigned to (Sales Officer, Primary POC or Secondary POC), and a Sales Admin's lists open on the buyers they are Secondary POC of, with Show All for the rest. Off: both see every buyer, as before. Sales Officers always see only their assigned buyers. Check the coverage report before switching it on."
+  },
+  {
+   "fieldname": "coverage_html",
+   "fieldtype": "HTML",
+   "label": "Assignment Coverage"
+  },
+  {
+   "fieldname": "buyer_section",
+   "fieldtype": "Section Break",
+   "label": "New Buyers"
+  },
+  {
+   "fieldname": "default_primary_pocs",
+   "fieldtype": "Table MultiSelect",
+   "label": "Default Primary POC(s)",
+   "options": "Buyer Primary POC",
+   "description": "Added to every new buyer. A Sales Officer may add more Primary POCs but cannot remove these."
+  },
+  {
+   "fieldname": "escalation_hours",
+   "fieldtype": "Int",
+   "default": "48",
+   "label": "Escalate Pending Approval After (hours)",
+   "non_negative": 1,
+   "description": "A buyer still Pending Approval this many hours after it was created is escalated once to its Primary POC(s) and Secondary POC."
+  },
+  {
+   "fieldname": "sales_order_section",
+   "fieldtype": "Section Break",
+   "label": "Sales Orders"
+  },
+  {
+   "fieldname": "quotation_required_for_sales_order",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Offline Sales Orders must come from a Finalized Quotation",
+   "description": "When ticked, every Offline Sales Order is created from a Finalized Quotation whose SO Eligibility is Allowed, by a Sales Manager or Sales Admin (doc Section 6). An order with Only Invoice or RL No Invoice ticked, or one the Standalone Sales Orders rules below allow, may still be created on its own (Changes(HP) #139, #140). Off: Sales Orders are created as before."
+  },
+  {
+   "fieldname": "standalone_sales_order_rules",
+   "fieldtype": "Table",
+   "label": "Standalone Sales Orders allowed for",
+   "options": "Standalone Sales Order Rule",
+   "description": "Changes(HP) #140: an Offline Sales Order without a Quotation is allowed when a row matches its Channel, Customer Type (a type covers its child types) and Buyer; a blank cell matches any. Managed on the Standalone Sales Orders page (System Manager)."
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-08 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Offline Sales Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1
+  },
+  {
+   "role": "Sales Admin",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

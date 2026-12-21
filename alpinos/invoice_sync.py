@@ -225,6 +225,10 @@ def _run_invoice_sync(mapping):
 	folder_cache = {}
 
 	from alpinos.alpinos_development.doctype.invoice_sync_log.invoice_sync_log import log_invoice_sync
+	from alpinos.company_scope.helpers import scope_companies
+
+	# The job runs as the uploader: only orders of the companies they work in are stamped.
+	companies = scope_companies("Sales Order", narrow=False)
 
 	from alpinos import partial_po_ref as PO
 
@@ -233,9 +237,15 @@ def _run_invoice_sync(mapping):
 		# Changes(HP) #125: "SOR-.../2" is part 2 of a Partial PO order, the reference the
 		# Accounts Format Report gave that Pick List; it is logged against the order itself
 		so_id, part = PO.parse(ref)
-		if not frappe.db.exists("Sales Order", so_id):
+		so_company = frappe.db.get_value("Sales Order", so_id, "company")
+		if not so_company:
 			skipped.append(f"{so_id} (not found)")
 			log_invoice_sync(so_id, invoice_no, "Failed", "Sales Order not found")
+			frappe.db.commit()
+			continue
+		if companies is not None and so_company not in companies:
+			skipped.append(f"{so_id} (another company)")
+			log_invoice_sync(so_id, invoice_no, "Failed", "Sales Order belongs to a company you do not work in")
 			frappe.db.commit()
 			continue
 		numbers = PO.part_numbers(so_id)
@@ -380,6 +390,21 @@ def can_resync_invoices():
 	return bool(_INVOICE_RESYNC_ROLES & set(frappe.get_roles()))
 
 
+def _assert_resync_companies(sales_orders):
+	"""The resync role must be held in each order's company (company-wise roles)."""
+	from alpinos.company_scope.helpers import has_company_role
+
+	companies = dict(
+		frappe.get_all("Sales Order", filters={"name": ["in", list(sales_orders)]}, fields=["name", "company"], as_list=True)
+	)
+	refused = [so for so in sales_orders if so in companies and not has_company_role(_INVOICE_RESYNC_ROLES, companies[so])]
+	if refused:
+		frappe.throw(
+			_("You are not permitted to resync invoice PDFs of {0}.").format(", ".join(refused[:5])),
+			frappe.PermissionError,
+		)
+
+
 #: Above this many orders the work goes to a background job instead of the request.
 #: One order is a couple of seconds; the gateway gives up long before a full selection is
 #: through, so anything that is not a quick handful is queued.
@@ -404,6 +429,7 @@ def resync_invoices_bulk(sales_orders):
 		frappe.throw(_("You are not permitted to resync invoice PDFs."), frappe.PermissionError)
 	if not sales_orders:
 		frappe.throw(_("No Sales Orders selected."))
+	_assert_resync_companies(sales_orders)
 
 	if len(sales_orders) > RESYNC_INLINE_LIMIT:
 		frappe.enqueue(
@@ -474,6 +500,7 @@ def resync_invoice_pdf(sales_order):
 	"""Re-fetch a single Sales Order's invoice PDF from Drive, replacing any attached copy."""
 	if not (_INVOICE_RESYNC_ROLES & set(frappe.get_roles())):
 		frappe.throw(_("You are not permitted to resync invoice PDFs."), frappe.PermissionError)
+	_assert_resync_companies([sales_order])
 	s = _settings()
 	if not _drive_enabled(s):
 		frappe.throw(_("Invoice Drive sync is not enabled/configured in Invoice Sync Settings."))

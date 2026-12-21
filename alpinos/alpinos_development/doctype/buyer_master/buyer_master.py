@@ -2,6 +2,7 @@ import re
 
 import frappe
 
+from alpinos.buyer_assignment import validate_assignments
 from alpinos.tally_pl_name import set_tally_fields
 from frappe import _
 from frappe.model.document import Document
@@ -14,14 +15,6 @@ from frappe.utils import cint, cstr, getdate, nowdate
 BUYER_ID_PREFIX = "OBM"
 BUYER_SERIES_KEY = "OBM-"
 BUYER_ID_DIGITS = 5
-
-
-def _gst_key(value):
-	return (value or "").strip().upper()
-
-
-def _name_key(value):
-	return re.sub(r"\s+", " ", value or "").strip().lower()
 
 
 def financial_year_code(date=None):
@@ -190,13 +183,31 @@ def _ensure_customer_for_obm(doc):
 
 
 class BuyerMaster(Document):
+	def onload(self):
+		# Changes(HP) #76: the form shows the names of the Sales Officer(s), Primary POC(s) and
+		# Secondary POC instead of their Employee codes
+		employees = {r.employee for f in ("sales_officers", "primary_pocs") for r in self.get(f) or [] if r.employee}
+		if self.get("secondary_poc"):
+			employees.add(self.secondary_poc)
+		names = dict(
+			frappe.get_all("Employee", filters={"name": ("in", list(employees))}, fields=["name", "employee_name"], as_list=True)
+		) if employees else {}
+		self.set_onload("employee_names", names)
+
 	def autoname(self):
 		# Runs before the doctype's own OBM-.YYYY.-.##### rule, which is left in place only
 		# as the fallback Frappe uses when a controller sets no name.
 		self.name = next_buyer_id()
 
 	def validate(self):
+		# Offline Sales (Opportunity to Sales Order v1.0.0, Section 4): the status guard, the
+		# Sales Officer correction limits and a new buyer's starting status -- before anything
+		# below recomputes a field, so they judge what the person actually changed.
+		from alpinos.offline_sales import buyer_rules
+
+		buyer_rules.before_validate(self)
 		self._set_search_alias()
+		validate_assignments(self)          # Sales Officer(s) / Primary POC(s) / Secondary POC
 		set_tally_fields(self)              # Changes(HP) #56: Offline P&L name + warehouse
 		self._migrate_legacy_address_if_empty()
 		self._normalize_addresses()
@@ -215,6 +226,9 @@ class BuyerMaster(Document):
 				_("This record is already a Parent to other records and cannot be assigned a Parent."),
 				title=_("Relationship Error"),
 			)
+
+		# duplicate buyers (GSTIN / PAN / overseas name), GSTIN state code, contact formats
+		buyer_rules.validate(self)
 
 		# A Sales Order writing back a margin must not save the Customer either: that re-saves
 		# its primary Address, which India Compliance refuses when it has no State.
@@ -302,7 +316,7 @@ class BuyerMaster(Document):
 				continue  # unchanged legacy value
 			if not re.fullmatch(r"[1-9][0-9]{5}", pin):
 				frappe.throw(
-					_("Address row #{0}: invalid PIN Code {1} — must be a 6-digit Indian PIN.").format(r.idx, pin),
+					_("Address row #{0}: Pincode must be exactly 6 numeric digits ({1}).").format(r.idx, pin),
 					title=_("Address"),
 				)
 
@@ -316,34 +330,8 @@ class BuyerMaster(Document):
 		else:
 			self.payment_term_days = None
 
-		# Changes(HP) #131: the same GST No AND Customer Name is refused, with no family
-		# exception (checked on create, or when either value changes)
-		self._validate_same_gst_and_name(before)
-
-		# GST No must be unique across Buyer Masters (a shared GSTIN spawns the
-		# duplicate customer that breaks SO selection). Parent/child sites in one
-		# family may share it. Only checked when the GST is set or changed.
-		gst = (self.gst_no or "").strip().upper()
-		old_gst = ""
-		if not self.is_new():
-			old_gst = (frappe.db.get_value("Buyer Master", self.name, "gst_no") or "").strip().upper()
-		if self.gst_type == "Registered Business" and gst and gst != old_gst:
-			my_root = self.parent_buyer or (self.name if self.is_parent else None)
-			for other in frappe.get_all(
-				"Buyer Master",
-				filters={"gst_no": gst, "name": ["!=", self.name or ""]},
-				fields=["name", "parent_buyer", "is_parent"],
-			):
-				other_root = other.parent_buyer or (other.name if other.is_parent else None)
-				if my_root and other_root and my_root == other_root:
-					continue  # same family, shared GSTIN is fine
-				frappe.throw(
-					_(
-						"GST No {0} is already used by Buyer Master {1}. A GSTIN can belong "
-						"to only one buyer (its parent/child sites aside)."
-					).format(frappe.bold(gst), frappe.bold(other.name)),
-					title=_("Duplicate GST"),
-				)
+		# A GSTIN shared with another buyer (its own parent / child sites aside) is refused by
+		# alpinos.offline_sales.buyer_rules.validate_duplicate, with PAN and overseas name.
 
 		# Only meaningful once a Customer is linked; a blank one would match every
 		# unlinked buyer and raise a bogus duplicate warning.
@@ -356,40 +344,6 @@ class BuyerMaster(Document):
 					frappe.bold(self.customer)
 				),
 				title=_("Duplicate Buyer Master"),
-			)
-
-	def _validate_same_gst_and_name(self, before=None):
-		"""Changes(HP) #131: an existing buyer with the same GST Number AND the same Customer Name.
-
-		Unlike the GSTIN rule below there is no family exception: a parent's site is not created
-		as a second Buyer Master with the parent's GSTIN and name. Case and repeated spaces in
-		the name are ignored. An old pair saved before this rule is left as it is until someone
-		changes its GST No or Customer Name."""
-		gst, name = _gst_key(self.get("gst_no")), _name_key(self.get("customer_business_name"))
-		if not gst or not name:
-			return
-		if before is not None and _gst_key(before.get("gst_no")) == gst and _name_key(before.get("customer_business_name")) == name:
-			return
-		rows = frappe.db.sql(
-			"""
-			SELECT bm.name
-			FROM `tabBuyer Master` bm
-			WHERE UPPER(TRIM(IFNULL(bm.gst_no, ''))) = %(g)s
-				AND LOWER(TRIM(REGEXP_REPLACE(IFNULL(bm.customer_business_name, ''), '[[:space:]]+', ' '))) = %(n)s
-				AND bm.name != %(ex)s
-			ORDER BY bm.creation ASC
-			LIMIT 1
-			""",
-			{"g": gst, "n": name, "ex": "" if self.is_new() else self.name},
-		)
-		if rows:
-			from frappe.utils import get_link_to_form
-
-			frappe.throw(
-				_("Buyer already exists with the same GST Number and Customer Name. Existing Buyer Master: {0}.").format(
-					get_link_to_form("Buyer Master", rows[0][0])
-				),
-				title=_("Duplicate Buyer"),
 			)
 
 	def before_insert(self):
@@ -526,6 +480,8 @@ def backfill_search_alias(apply=0, sample=10):
 	  bench --site SITE execute alpinos.alpinos_development.doctype.buyer_master.buyer_master.backfill_search_alias
 	  bench --site SITE execute alpinos.alpinos_development.doctype.buyer_master.buyer_master.backfill_search_alias --kwargs "{'apply':1}"
 	"""
+	# company-scope: n/a (System Manager one-off backfill over every Buyer Master)
+	frappe.only_for("System Manager")
 	apply = int(apply)
 	sample = int(sample)
 	rows = frappe.get_all(

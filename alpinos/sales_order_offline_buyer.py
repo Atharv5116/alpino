@@ -7,8 +7,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, strip_html
 
+from alpinos.company_scope.helpers import tagged_condition, tagged_names
 
-def _customers_with_offline_buyer_master_query(txt, start, page_len, channel=None, parents_only=False):
+def _customers_with_offline_buyer_master_query(txt, start, page_len, channel=None, parents_only=False, only_buyers=None):
 	"""Customers that have a row in Buyer Master (same pool for Sales Order + Catalog).
 
 	channel: "Offline" -> offline + legacy(blank) buyers, "E-com" -> e-com buyers only,
@@ -39,6 +40,12 @@ def _customers_with_offline_buyer_master_query(txt, start, page_len, channel=Non
 		parent_clause = "AND (IFNULL(m.is_parent, 0) = 1 OR IFNULL(m.parent_buyer, '') = '')"
 	else:
 		parent_clause = "AND IFNULL(m.is_parent, 0) = 0"
+	# Changes(HP) #65: a Sales Officer picks only from their assigned Buyers (a list of Buyer
+	# Master names; None = no narrowing)
+	buyers_clause = ""
+	if only_buyers is not None:
+		buyers_clause = "AND m.name IN %(only_buyers)s"
+		params["only_buyers"] = tuple(only_buyers) or ("__none__",)
 	channel_clause = ""
 	if channel == "Offline":
 		channel_clause = "AND (IFNULL(m.channel, '') = '' OR m.channel = 'Offline')"
@@ -58,6 +65,9 @@ def _customers_with_offline_buyer_master_query(txt, start, page_len, channel=Non
 		WHERE IFNULL(c.disabled, 0) = 0
 			{parent_clause}
 			{channel_clause}
+			{buyers_clause}
+			{tagged_condition("Customer", "c")}
+			{tagged_condition("Buyer Master", "m")}
 			AND (c.name LIKE %(txt)s OR c.customer_name LIKE %(txt)s OR m.gst_no LIKE %(txt)s
 				OR REGEXP_REPLACE(c.customer_name, '[^0-9A-Za-z]', '') LIKE %(norm)s
 				OR REGEXP_REPLACE(c.name, '[^0-9A-Za-z]', '') LIKE %(norm)s)
@@ -77,7 +87,55 @@ def sales_order_customer_query(doctype, txt, searchfield, start, page_len, filte
 	Only parents show; the Site Name dropdown then narrows to a child site and its
 	addresses. GST follows the chosen billing address, so anchoring on the parent
 	stays tax-correct."""
-	return _customers_with_offline_buyer_master_query(txt, start, page_len, channel="Offline", parents_only=True)
+	rows = _customers_with_offline_buyer_master_query(
+		txt, start, page_len, channel="Offline", parents_only=True, only_buyers=_assigned_roots()
+	)
+	return _label_buyers_not_ready(rows)
+
+
+def _assigned_roots():
+	"""The family roots (what this picker lists) of the Buyers assigned to a scoped user."""
+	from alpinos import buyer_assignment_visibility as V
+
+	if not V.is_assignment_scoped():
+		return None
+	employee = V._employee_for(frappe.session.user)
+	buyers = V._assigned_buyer_names(employee) if employee else set()
+	if not buyers:
+		return []
+	roots = set()
+	for row in frappe.get_all(
+		"Buyer Master", filters={"name": ("in", list(buyers))}, fields=["name", "parent_buyer"]
+	):
+		roots.add(row.parent_buyer or row.name)
+	return sorted(roots)
+
+
+def _label_buyers_not_ready(rows):
+	"""Offline Sales: a buyer that cannot take a new order yet says so in the dropdown (the
+	order itself is refused by alpinos.offline_sales.catalog_gate)."""
+	customers = [r[0] for r in rows or []]
+	if not customers:
+		return rows
+	states = {
+		r.customer: r
+		for r in frappe.get_all(
+			"Buyer Master",
+			filters={"customer": ("in", customers)},
+			fields=["customer", "buyer_status", "buyer_catalog_status"],
+		)
+	}
+	out = []
+	for row in rows:
+		st = states.get(row[0])
+		status = (st.buyer_status if st else None) or "Approved"
+		label = None
+		if status != "Approved":
+			label = _("{0}: not ready for orders").format(_(status))
+		elif st and st.buyer_catalog_status == "Pending":
+			label = _("Buyer Catalog pending: not ready for orders")
+		out.append(tuple(row) + ((label,) if label else ()))
+	return out
 
 
 @frappe.whitelist()
@@ -119,9 +177,15 @@ def catalog_customer_query(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
-def get_offline_buyer_item_rate(customer, item_code):
-	"""Return MRP + buyer margin from Offline Buyer catalog/master for a Customer SKU."""
+def get_offline_buyer_item_rate(customer, item_code, mrp=None):
+	"""Return MRP + buyer margin from Offline Buyer catalog/master for a Customer SKU.
+
+	With `mrp` (the line's MRP, from the Item's MRP table): the catalogue row for that SKU +
+	MRP only, never another MRP's price (Multiple MRP FRD, BR-06 / BR-07)."""
 	if not customer or not item_code:
+		return None
+	# A customer outside the user's companies has no pricing to show.
+	if not tagged_names("Customer", [customer]):
 		return None
 
 	obm_name = frappe.db.get_value(
@@ -132,6 +196,11 @@ def get_offline_buyer_item_rate(customer, item_code):
 	)
 	if not obm_name:
 		return None
+
+	from alpinos import item_mrp as IM
+
+	if mrp not in (None, "") and IM.applicable(item_code).tracked:
+		return _buyer_rate_for_mrp(customer, item_code, IM.q(mrp), obm_name)
 
 	catalog = frappe.db.sql(
 		"""
@@ -180,6 +249,50 @@ def get_offline_buyer_item_rate(customer, item_code):
 		"offline_buyer_master": obm_name,
 		"source": "offline_buyer_margin",
 	}
+
+
+def _buyer_rate_for_mrp(customer, item_code, mrp, obm_name):
+	"""Catalogue price of `item_code` at exactly `mrp` for `customer`.
+
+	No row at that MRP: for a SKU with one applicable MRP the buyer's SKU margin (Buyer
+	Master > Margins) still applies to it; for a Multiple MRP SKU the price is left blank for
+	the user to enter (FRD 4.1 Scenario B)."""
+	from alpinos import item_mrp as IM
+
+	row = frappe.db.sql(
+		"""
+		SELECT IFNULL(obil.margin_percent, 0) AS margin_percent, IFNULL(obil.selling_rate, 0) AS selling_rate
+		FROM `tabBuyer Item` obil
+		INNER JOIN `tabBuyer Items` obi
+			ON obi.name = obil.parent AND obil.parenttype = 'Buyer Items'
+		WHERE IFNULL(obi.docstatus, 0) < 2
+			AND obi.buyer = %(customer)s
+			AND obil.item_code = %(item_code)s
+			AND ROUND(IFNULL(obil.mrp, 0), 2) = %(mrp)s
+		ORDER BY obi.modified DESC, obil.idx DESC
+		LIMIT 1
+		""",
+		{"customer": customer, "item_code": item_code, "mrp": mrp},
+		as_dict=True,
+	)
+	if row:
+		pct = flt(row[0].margin_percent)
+		rate = flt(row[0].selling_rate) if flt(row[0].selling_rate) > 0 else flt(mrp * (1 - pct / 100), 2)
+		return {"rate": rate, "margin_percent": pct, "mrp": mrp, "offline_buyer_master": obm_name, "source": "offline_buyer_items"}
+	if not IM.applicable(item_code).multiple:
+		pct = frappe.db.get_value(
+			"Buyer Margin", {"parent": obm_name, "parenttype": "Buyer Master", "sku": item_code}, "margin_percent"
+		)
+		if pct is not None:
+			pct = flt(pct)
+			return {
+				"rate": flt(mrp * (1 - pct / 100), 2),
+				"margin_percent": pct,
+				"mrp": mrp,
+				"offline_buyer_master": obm_name,
+				"source": "offline_buyer_margin",
+			}
+	return {"rate": None, "margin_percent": None, "mrp": mrp, "offline_buyer_master": obm_name, "source": "no_price_for_mrp"}
 
 
 @frappe.whitelist()
@@ -263,7 +376,7 @@ def site_exists_in_buyer_family(customer, site_name):
 	return bool(frappe.db.exists("Buyer Address", {"parent": ["in", masters], "site_name": site_name}))
 
 
-def assert_import_site_requirements(customer, site_name, customer_type=None):
+def assert_import_site_requirements(customer, site_name, customer_type=None, quotation=None):
 	"""Import guard for a Sales Order's Site (the site-validation spec).
 
 	Site Name is mandatory on every Sales Order, offline and e-commerce alike. It must map
@@ -310,6 +423,11 @@ def assert_import_site_requirements(customer, site_name, customer_type=None):
 		)
 	if registered and not (_gst_for_site(site_name, "", customer=customer) or "").strip():
 		missing.append("GST No")
+	if missing == ["GST No"] and quotation:
+		# an order created from a Quotation: the doc's own message (Opportunity to SO, Section 6)
+		from alpinos.offline_sales.so_handoff import MSG_GSTIN
+
+		frappe.throw(_(MSG_GSTIN).format(site_name), title=_("Billing GSTIN missing"))
 	if missing:
 		frappe.throw(
 			_("Site '{0}' (Buyer Master {1}) is missing required site-level data: {2}. Set it on the site record - the parent buyer's data is not used as a fallback.").format(site_name, ", ".join(sorted(owners)), ", ".join(missing)),
@@ -437,7 +555,7 @@ def get_party_gstin(customer, site_name=None):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 	blank = {"billing_gstin": "", "shipping_gstin": "", "site_gstin": ""}
-	if not customer:
+	if not customer or not tagged_names("Customer", [customer]):
 		return blank
 
 	row = frappe.db.get_value(
@@ -544,6 +662,8 @@ def sync_sales_order_offline_buyer_fields(doc, method=None):
 		if (
 			doc.is_new()
 			and meta.has_field("custom_billing_gstin")
+			# an order from a Quotation gets the doc's own message (offline_sales.so_handoff)
+			and not doc.get("custom_quotation")
 			and (row.get("gst_type") == "Registered Business")
 			and not (doc.get("custom_billing_gstin") or "").strip()
 		):
@@ -594,6 +714,7 @@ def sync_sales_order_offline_buyer_fields(doc, method=None):
 				doc.customer,
 				(doc.get("custom_site_name") or "").strip(),
 				row.get("customer_type"),
+				quotation=doc.get("custom_quotation"),
 			)
 		# Billing/Shipping must come from the Site's own Buyer Master rows — mirror one
 		# into the other when only one is given, and never leave an address ERPNext
@@ -1185,6 +1306,7 @@ def sync_single_offline_buyer_master(offline_buyer_master):
 
 	Administrator only — backs the "Sync to Customer" button on the OBM form.
 	"""
+	# company-scope: n/a (Administrator-only repair of one Buyer Master)
 
 	if frappe.session.user != "Administrator":
 		frappe.throw(_("Only the Administrator can run this action."), frappe.PermissionError)
@@ -1208,6 +1330,8 @@ def report_duplicate_buyer_masters(customer=None):
 	  bench --site <site> execute alpinos.sales_order_offline_buyer.report_duplicate_buyer_masters
 	Pass customer='<name>' to check a single customer.
 	"""
+	# company-scope: n/a (System Manager read-only debug report over every Buyer Master)
+	frappe.only_for("System Manager")
 	params = {}
 	cond = ""
 	if customer:
@@ -1245,6 +1369,7 @@ def clean_customer_names_strip_gst(commit=True):
 	Idempotent and safe to re-run. Run with:
 	  bench --site <site> execute alpinos.sales_order_offline_buyer.clean_customer_names_strip_gst
 	"""
+	# company-scope: n/a (System Manager one-off cleanup over every Customer)
 	if frappe.session.user != "Administrator" and "System Manager" not in frappe.get_roles():
 		frappe.throw(_("Only an Administrator / System Manager can run this."), frappe.PermissionError)
 
@@ -1301,6 +1426,8 @@ def report_offline_buyers_missing_customer_party():
 	  bench --site <site> execute \
 	    alpinos.sales_order_offline_buyer.report_offline_buyers_missing_customer_party
 	"""
+	# company-scope: n/a (System Manager maintenance report over every Buyer Master)
+	frappe.only_for("System Manager")
 
 	masters = frappe.get_all(
 		"Buyer Master",
@@ -1373,6 +1500,8 @@ def backfill_offline_buyer_addresses_and_contacts():
 	  bench --site <site> execute \
 	    alpinos.sales_order_offline_buyer.backfill_offline_buyer_addresses_and_contacts
 	"""
+	# company-scope: n/a (System Manager one-off backfill over every Buyer Master)
+	frappe.only_for("System Manager")
 
 	names = frappe.get_all(
 		"Buyer Master",
@@ -1402,6 +1531,8 @@ def sync_offline_buyer_master_addresses(customer):
 
 	Desk Sales Order Entry uses this as default Billing/Shipping picks; Address Link fields stay a full customer list.
 	"""
+	if customer and not tagged_names("Customer", [customer]):
+		return {"default_billing": None, "default_shipping": None}
 	return _offline_buyer_address_sync(customer)
 
 
@@ -1502,9 +1633,11 @@ def get_customer_family_sites(customer):
 	Sites live in TWO places on the Buyer Master(s): the master's own site_name AND
 	each Buyer Address row's site_name (a master can host several sites). Union both
 	straight from the masters so every site the family has is offered."""
-	if not customer:
+	if not customer or not tagged_names("Customer", [customer]):
 		return []
 	masters = buyer_family_masters(customer)
+	usable = set(tagged_names("Buyer Master", [m.name for m in masters]))
+	masters = [m for m in masters if m.name in usable]
 	if not masters:
 		return []
 	master_names = [m.name for m in masters]
@@ -1664,10 +1797,12 @@ def get_customer_addresses_for_display(customer, site_name=None):
 	created (so GST can follow the billing address); a row without a materialised
 	Address yet is skipped. Return rows keep the Address component fields
 	(address_line1/2, city, state, pincode) other callers rely on."""
-	if not customer:
+	if not customer or not tagged_names("Customer", [customer]):
 		return []
 	site_name = (site_name or "").strip()
 	masters = buyer_family_masters(customer)
+	usable = set(tagged_names("Buyer Master", [m.name for m in masters]))
+	masters = [m for m in masters if m.name in usable]
 	if not masters:
 		return []
 
@@ -1780,9 +1915,16 @@ def upsert_buyer_catalog_selling_rate(customer, item_code, selling_rate, mrp=Non
 		)
 		doc.buyer = customer
 
+	from alpinos import item_mrp as IM
+
 	mrp = flt(mrp)
 	margin = flt((1 - selling_rate / mrp) * 100, 2) if mrp > 0 else 0.0
-	row = next((r for r in doc.get("items") or [] if r.item_code == item_code), None)
+	if mrp > 0 and IM.applicable(item_code).tracked:
+		# One catalogue row per SKU + MRP: a new MRP gets its own row and the price of
+		# another MRP is never overwritten (Multiple MRP FRD 6.1 / 6.2).
+		row = next((r for r in doc.get("items") or [] if r.item_code == item_code and IM.q(r.mrp) == IM.q(mrp)), None)
+	else:
+		row = next((r for r in doc.get("items") or [] if r.item_code == item_code), None)
 	if row:
 		if flt(row.selling_rate, 2) == selling_rate and (not mrp or flt(row.mrp, 2) == mrp):
 			return  # unchanged — don't churn the catalogue's modified stamp
@@ -1806,7 +1948,7 @@ def upsert_buyer_catalog_selling_rate(customer, item_code, selling_rate, mrp=Non
 		doc.save()
 
 
-def update_offline_buyer_margin_if_changed(customer, item_code, new_margin):
+def update_offline_buyer_margin_if_changed(customer, item_code, new_margin, mrp=None):
 	"""If the Flat Disc % on the Sales Order differs from the Buyer Margin/Catalog, update the master."""
 	new_margin = flt(new_margin, 2)
 	if new_margin <= 0:
@@ -1815,14 +1957,30 @@ def update_offline_buyer_margin_if_changed(customer, item_code, new_margin):
 	if not obm_name:
 		return
 
-	# 1. Update in Buyer Items (Catalog)
+	from alpinos import item_mrp as IM
+
+	info = IM.applicable(item_code)
+	by_mrp = bool(info.tracked and flt(mrp) > 0)
+
+	# 1. Update in Buyer Items (Catalog): for an SKU in the MRP table only the row of this
+	# MRP, so another MRP's margin is never touched (Multiple MRP FRD 6.2).
+	# The UPDATE below is invisible to document events, so its trail lines are written first.
+	from alpinos.offline_sales.catalog_gate import log_margin_sync
+
+	log_margin_sync(customer, item_code, new_margin, mrp=mrp if by_mrp else None)
 	obi_list = frappe.db.get_all("Buyer Items", {"buyer": customer, "docstatus": ("<", 2)}, order_by="modified desc")
 	for obi in obi_list:
-		frappe.db.sql("""
+		frappe.db.sql(f"""
 			UPDATE `tabBuyer Item`
 			SET margin_percent = %s
 			WHERE parent = %s AND item_code = %s AND IFNULL(margin_percent, 0) != %s
-		""", (new_margin, obi.name, item_code, new_margin))
+			{"AND ROUND(IFNULL(mrp, 0), 2) = %s" if by_mrp else ""}
+		""", (new_margin, obi.name, item_code, new_margin, *((IM.q(mrp),) if by_mrp else ())))
+
+	# 2. The Buyer Master's Margins table is per SKU, not per MRP: a Multiple MRP SKU's
+	# margin lives only on its catalogue rows.
+	if info.multiple:
+		return
 
 	# 2. Update in Buyer Master (Margin table)
 	doc = frappe.get_doc("Buyer Master", obm_name)

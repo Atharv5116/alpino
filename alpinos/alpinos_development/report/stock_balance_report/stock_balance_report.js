@@ -22,7 +22,7 @@ frappe.query_reports["Stock Balance Report"] = {
 			"label": __("Company"),
 			"fieldtype": "Link",
 			"options": "Company",
-			"default": frappe.defaults.get_user_default("Company"),
+			"default": window.alpinos && alpinos.company ? alpinos.company.current() : frappe.defaults.get_user_default("Company"),
 			"reqd": 1
 		},
 		{
@@ -44,6 +44,12 @@ frappe.query_reports["Stock Balance Report"] = {
 			"label": __("Item"),
 			"fieldtype": "Link",
 			"options": "Item"
+		},
+		{
+			"fieldname": "batch_mrp_wise",
+			"label": __("Batch / MRP wise"),
+			"fieldtype": "Check",
+			"description": __("One row per Batch and MRP instead of one per item")
 		}
 	]
 };

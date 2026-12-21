@@ -4,6 +4,9 @@
   * order_by(): a whitelisted server-side sort, so sorting covers every record (#111);
   * buyer_search_orders() / buyer_ids(): the Buyer ID (Buyer Master) of each row's Sales
     Order, searchable (Changes(HP) #64);
+  * scope_to_assigned_buyers(): a Sales Officer sees only the documents of their assigned
+    Buyers' orders (Changes(HP) #71). The pages read with frappe.get_all, which skips the
+    permission hooks the desk list applies (buyer_assignment_visibility), so it is applied here.
 """
 
 import frappe
@@ -49,3 +52,25 @@ def buyer_ids(sales_orders):
 		)
 	)
 
+
+def scope_to_assigned_buyers(filters, field="custom_sales_order_id"):
+	"""Narrow `filters` to the orders of the user's assigned Buyers when assignment scopes them."""
+	from alpinos import buyer_assignment_visibility as V
+
+	if not V.is_downstream_scoped():
+		return filters
+	employee = V._employee_for(frappe.session.user)
+	assigned = set()
+	if employee:
+		buyers = V._assigned_buyer_names(employee)
+		if buyers:
+			assigned = set(
+				frappe.get_all("Sales Order", filters={V.SO_BUYER_FIELD: ["in", list(buyers)]}, pluck="name")
+			)
+	current = filters.get(field)
+	if isinstance(current, (list, tuple)) and len(current) == 2 and current[0] == "in":
+		assigned &= set(current[1] or [])
+	elif isinstance(current, str) and current:
+		assigned &= {current}
+	filters[field] = ["in", sorted(assigned) or ["__no_match__"]]
+	return filters

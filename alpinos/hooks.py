@@ -42,6 +42,10 @@ app_include_js = [
 	# Frappe 16 control changes that break page and dialog fields (typed dates wiped, saved
 	# link values blanked); restores Frappe 15 behaviour for those controls. See the file.
 	"/assets/alpinos/js/alpinos_page_controls.js",
+	# Offline Sales: the Activity / Audit Trail panel and the Create New Buyer modal.
+	"/assets/alpinos/js/offline_sales.js",
+	# Offline Sales: the Quotation's action dialogs, shared by its form and the Quotation page.
+	"/assets/alpinos/js/quotation_actions.js",
 	# Changes(HP) #105: bulk Reject / Cancel on the Sales Order lists (System Manager).
 	"/assets/alpinos/js/so_bulk_actions.js",
 	# Changes(HP) #51: the SI button of the Sales Order lists lists every part's invoice.
@@ -50,6 +54,8 @@ app_include_js = [
 	"/assets/alpinos/js/ofr_accounts_view.js",
 	# Changes(HP) #64: "Name (Buyer ID)" on the Pick List / Delivery Note / Sales Order screens.
 	"/assets/alpinos/js/buyer_id.js",
+	# Changes(HP) #71: read-only users see Pick List / Delivery Note pages in view-only mode.
+	"/assets/alpinos/js/alpinos_view_only.js",
 	"/assets/alpinos/js/sales_order_hub_desk_v3.js",
 	# Changes(HP) #39: Item colour / sequence on configured reports and pages (replaces
 	# the hard-coded item_row_colors.js; its reports became a default configuration).
@@ -59,6 +65,9 @@ app_include_js = [
 	"/assets/alpinos/js/alpinos_desk_links.js",
 	# Changes(HP) #111: page numbers / first / last / go to page on the list pages.
 	"/assets/alpinos/js/alpinos_pager.js",
+	# Company-wise access: the company chip / switcher, the "switch to open" screen and the
+	# company of a new document (alpinos.company_scope).
+	"/assets/alpinos/js/company_switcher.js",
 ]
 
 # include js, css files in header of web template
@@ -73,7 +82,8 @@ app_include_js = [
 # webform_include_css = {"doctype": "public/css/doctype.css"}
 
 # include js in page
-# page_js = {"screening": "public/js/screening.js"}
+# Role Permissions Manager gets a Company Access button and a "Company-wise role" switch.
+page_js = {"permission-manager": "public/js/permission_manager_company.js"}
 
 # include js in doctype views
 # HRMS doctypes (Job Applicant, Interview, Employee Onboarding) use Client Scripts instead.
@@ -82,11 +92,21 @@ doctype_js = {
 	# Changes(HP) #20: Half Day is not offered when the reason is On Duty.
 	"Attendance Request": "public/js/attendance_request_on_duty.js",
 	"Sales Order": "public/js/sales_order_offline_buyer.js",
-	"Quotation": "public/js/quotation_sales_order_redirect.js",
+	# Offline Sales, Section 5: the Quotation form (status and payment actions, dialogs, trail).
+	"Quotation": [
+		"public/js/quotation_sales_order_redirect.js",
+		"public/js/quotation_create_so.js",
+		"public/js/quotation_offline.js",
+	],
+	# Offline Sales, Section 3: the Opportunity form (status actions, lock, read-only pricing).
+	"Opportunity": "public/js/opportunity_offline.js",
 	# HRMS 16 hides the Holiday List field; HR still sets it there (see the file).
 	"Employee": "public/js/employee_holiday_list.js",
 }
 doctype_list_js = {
+	# Offline Sales: a Sales Admin's Quotation list opens on their Secondary POC buyers (Show All).
+	"Quotation": ["public/js/quotation_list_scope.js", "public/js/quotation_list.js"],
+	"Opportunity": ["public/js/opportunity_list_scope.js", "public/js/opportunity_list.js"],
 	"Pick List": "public/js/pick_list_list.js",
 	"Item": "public/js/item_list_colors.js",
 }
@@ -170,13 +190,20 @@ patches = [
 ]
 
 after_migrate = [
+	# Role Permissions Manager owns permissions once they are seeded: remember them before
+	# the role matrices below run (alpinos.company_scope.perm_seed; finish() is the last step).
+	"alpinos.company_scope.perm_seed.start",
 	# First: a dead workspace link makes Home unsavable and stops the steps below.
 	"alpinos.workspace_links.prune_dead_links",
 	"alpinos.permission_compat.grant_account_select",
 	"alpinos.core_customizations.keep_hand_made_trees",
 	"alpinos.custom_fields.setup_custom_fields",
+	# Company-wise access: Role / Company / tag fields and the starting role classification.
+	"alpinos.company_scope.setup.setup",
 	"alpinos.default_present.setup_default_present_field",
 	"alpinos.employee_suspension.setup_suspension_date_field",
+	# Employee Policy Management: First ERP Login / Policy Employee Type on Employee, sample categories.
+	"alpinos.policy_management.setup.setup",
 	"alpinos.employee_onboarding_custom_fields.setup_employee_onboarding_custom_fields",
 	"alpinos.employee_field_visibility.execute",
 	"alpinos.employee_onboarding_client_scripts.create_employee_onboarding_client_scripts",
@@ -200,6 +227,8 @@ after_migrate = [
 	"alpinos.attendance_request_custom_fields.setup_attendance_request_custom_fields",
 	"alpinos.attendance_request_workflow_setup.execute",
 	"alpinos.salary_category_setup.seed_salary_categories",
+	"alpinos.buyer_assignment.setup_assignment_roles",
+	"alpinos.sales_order_authority.setup_sales_officer_permissions",
 	"alpinos.attendance_batch_workflow_setup.execute",
 	"alpinos.leave_application_custom_fields.setup_leave_application_custom_fields",
 	"alpinos.work_from_home_custom_fields.setup_work_from_home_custom_fields",
@@ -243,13 +272,29 @@ after_migrate = [
 	"alpinos.sales_order_print_format_patch.execute",
 	"alpinos.pick_list_print_format.execute",
 	"alpinos.after_submit_sync.ensure_after_submit_fields",
+	# Stock by Item, Batch, MRP and Location: the MRP Batch inventory dimension (its fields
+	# land on every stock document), after every step that adds the fields it sits beside.
+	"alpinos.mrp_batch.setup",
+	# The Item's MRPs tab (sales-side Multiple MRP).
+	"alpinos.item_mrp.setup",
+	# Offline Sales build 1: Sales Officer / Sales Manager rows, settings defaults, Quotation Buyer.
+	"alpinos.offline_sales.setup.execute",
+	# Buyer Order Request acknowledgement PDF (doc Section 2).
+	"alpinos.offline_sales.order_ack_print.execute",
+	# Quotation PDF (doc Section 5, 22), the Quotation's default print format.
+	"alpinos.offline_sales.quotation_print.execute",
 	# Changes(HP) #110: Pick List Submitted On.
 	"alpinos.afr_export.setup",
+	# doc Section 8 list views (columns, filters, newest first) for the Offline Sales doctypes.
+	"alpinos.offline_sales.list_views.setup",
 	# Last: after the steps that rebuild print formats (core_customizations).
 	"alpinos.core_customizations.keep_v15_print_cells",
 	"alpinos.core_customizations.keep_v15_hidden_empty_fields",
 	"alpinos.core_customizations.keep_v15_silent_notifications",
 	"alpinos.core_customizations.keep_v15_optional_expense_payable",
+	# Last: permissions seeded by an earlier migrate go back to what Role Permissions Manager
+	# had; only rows seen for the first time keep what the matrices above wrote.
+	"alpinos.company_scope.perm_seed.finish",
 ]
 
 # Uninstallation
@@ -285,15 +330,43 @@ after_migrate = [
 # Permissions evaluated in scripted ways
 
 permission_query_conditions = {
-	"Pick List": "alpinos.assigned_visibility.pick_list_query_conditions",
-	"Delivery Note": "alpinos.assigned_visibility.delivery_note_query_conditions",
+	# Buyer assignment: a Sales Officer sees the buyers assigned to them and their documents.
+	"Buyer Master": "alpinos.buyer_assignment_visibility.buyer_master_query_conditions",
+	"Opportunity": "alpinos.buyer_assignment_visibility.opportunity_query_conditions",
+	"Quotation": "alpinos.buyer_assignment_visibility.quotation_query_conditions",
+	"Sales Order": "alpinos.buyer_assignment_visibility.sales_order_query_conditions",
+	"Pick List": [
+		"alpinos.assigned_visibility.pick_list_query_conditions",
+		"alpinos.buyer_assignment_visibility.pick_list_query_conditions",
+	],
+	"Delivery Note": [
+		"alpinos.assigned_visibility.delivery_note_query_conditions",
+		"alpinos.buyer_assignment_visibility.delivery_note_query_conditions",
+	],
 	"Salary Slip": "alpinos.salary_visibility.salary_slip_query_conditions",
+	# Company-wise access: rows of the companies the user may see (alpinos.company_scope).
+	"*": "alpinos.company_scope.permissions.query_conditions",
 }
 
 has_permission = {
-	"Pick List": "alpinos.assigned_visibility.pick_list_has_permission",
-	"Delivery Note": "alpinos.assigned_visibility.delivery_note_has_permission",
+	"Buyer Master": "alpinos.buyer_assignment_visibility.buyer_master_has_permission",
+	"Opportunity": "alpinos.buyer_assignment_visibility.opportunity_has_permission",
+	"Quotation": "alpinos.buyer_assignment_visibility.quotation_has_permission",
+	"Sales Order": [
+		"alpinos.buyer_assignment_visibility.sales_order_has_permission",
+		"alpinos.sales_order_authority.sales_order_has_permission",
+	],
+	"Pick List": [
+		"alpinos.assigned_visibility.pick_list_has_permission",
+		"alpinos.buyer_assignment_visibility.pick_list_has_permission",
+	],
+	"Delivery Note": [
+		"alpinos.assigned_visibility.delivery_note_has_permission",
+		"alpinos.buyer_assignment_visibility.delivery_note_has_permission",
+	],
 	"Salary Slip": "alpinos.salary_visibility.salary_slip_has_permission",
+	# Company-wise access: the user's roles in the document's company decide (deny-only).
+	"*": "alpinos.company_scope.permissions.has_permission",
 }
 
 # Raven permissions (override from Alpinos, without touching raven app)
@@ -319,6 +392,8 @@ override_whitelisted_methods = {
 	"erpnext.stock.get_item_details.get_item_tax_template": "alpinos.item_details.get_item_tax_template",
 	# HRMS 16 Employee form: offer only the assignments the user may read (see hrms_compat).
 	"hrms.overrides.employee_master.get_assignable_masters": "alpinos.hrms_compat.get_assignable_masters",
+	# Workflow buttons offer only transitions whose role the user holds in the document's company.
+	"frappe.model.workflow.get_transitions": "alpinos.company_scope.api.get_transitions",
 }
 
 override_doctype_class = {
@@ -401,21 +476,63 @@ doc_events = {
 		]
 	},
 	"Quotation": {
-		"before_validate": ["alpinos.quotation_validate.before_validate_quotation_alpinos"],
+		"before_validate": [
+			"alpinos.quotation_validate.before_validate_quotation_alpinos",
+			# Offline Sales, Section 5: status and stamps only through the actions; quantity message.
+			"alpinos.offline_sales.quotation.before_validate",
+		],
 		"validate": [
 			"alpinos.quotation_validate.validate_quotation_alpinos",
 			"alpinos.qty_flow.quotation_qty_remarks",
+			# Offline Sales: the Quotation's Buyer, and a new one needs a ready buyer.
+			"alpinos.offline_sales.catalog_gate.quotation_validate",
+			# Section 5: defaults, one active Quotation per Opportunity, Sales Order pricing, payments.
+			"alpinos.offline_sales.quotation.validate",
 		],
+		"after_insert": "alpinos.offline_sales.quotation.after_insert",
+		"on_update": "alpinos.offline_sales.quotation.on_update",
+		# Finalize / Cancel Quotation are the only way to submit / cancel (or discard) one; after
+		# Finalize the commercial values are locked and payments change through their actions.
+		"before_submit": "alpinos.offline_sales.quotation.before_submit",
+		"before_cancel": "alpinos.offline_sales.quotation.before_cancel",
+		"before_discard": "alpinos.offline_sales.quotation.before_discard",
+		"before_update_after_submit": "alpinos.offline_sales.quotation.before_update_after_submit",
+		"on_update_after_submit": "alpinos.offline_sales.quotation.on_update_after_submit",
 	},
+	# Offline Sales (alpinos.offline_sales): the buyer Activity Trail, and the Buyer Catalog rules.
+	"Buyer Master": {
+		"after_insert": "alpinos.offline_sales.buyer_rules.after_insert",
+		"on_update": "alpinos.offline_sales.buyer_rules.on_update",
+	},
+	"Buyer Items": {
+		"validate": "alpinos.offline_sales.catalog_gate.buyer_items_validate",
+		"on_update": "alpinos.offline_sales.catalog_gate.buyer_items_on_update",
+	},
+	# Offline Sales, Section 3 (alpinos.offline_sales.opportunity): the lock and the document's
+	# quantity message before ERPNext's validate; header, prices and totals after it; the trail.
 	"Opportunity": {
-		"validate": ["alpinos.opportunity_validate.validate_opportunity_alpinos"],
+		"before_validate": "alpinos.offline_sales.opportunity.before_validate",
+		"validate": [
+			"alpinos.opportunity_validate.validate_opportunity_alpinos",
+			"alpinos.offline_sales.opportunity.validate",
+		],
+		"after_insert": "alpinos.offline_sales.opportunity.after_insert",
+		"on_update": "alpinos.offline_sales.opportunity.on_update",
 	},
 	"Stock Entry": {
 		"before_insert": "alpinos.stock_entry_hooks.set_entry_by",
-		"before_validate": "alpinos.stock_entry_hooks.apply_batch_codes",
+		"before_validate": [
+			"alpinos.stock_entry_hooks.apply_batch_codes",
+			# Batch / MRP: a receipt makes its lot, an issue or transfer takes lots by itself.
+			"alpinos.mrp_batch_hooks.stock_entry_before_validate",
+		],
 	},
 	"Pick List": {
-		"before_validate": "alpinos.pick_list_hooks.before_validate_pick_list",
+		"before_validate": [
+			"alpinos.pick_list_hooks.before_validate_pick_list",
+			# Batch / MRP for every row, the Sales Order line's MRP first.
+			"alpinos.mrp_batch_hooks.pick_list_before_validate",
+		],
 		"before_update_after_submit": "alpinos.pick_list_hooks.before_update_after_submit_pick_list",
 		"validate": [
 			"alpinos.pick_list_hooks.validate_pick_list",
@@ -423,6 +540,7 @@ doc_events = {
 			"alpinos.qty_flow.pick_list_qty_remarks",
 			"alpinos.partial_dispatch.validate_pick_list_partial",
 			"alpinos.partial_po_ref.keep_part_invoice_no",
+			"alpinos.mrp_batch_hooks.pick_list_validate",
 			# Changes(HP) #108: no Pick List for an Only Invoice order
 			"alpinos.only_invoice.pick_list_validate",
 		],
@@ -457,7 +575,10 @@ doc_events = {
 		],
 	},
 	"Delivery Note": {
-		"before_validate": "alpinos.delivery_note_hooks.strip_non_batch_item_batches",
+		"before_validate": [
+			"alpinos.delivery_note_hooks.strip_non_batch_item_batches",
+			"alpinos.mrp_batch_hooks.delivery_note_before_validate",
+		],
 		"validate": [
 			# Changes(HP) #108: no Delivery Note for an Only Invoice order
 			"alpinos.only_invoice.delivery_note_validate",
@@ -473,6 +594,8 @@ doc_events = {
 			"alpinos.workflow_engine.delivery_note_on_submit",
 			"alpinos.stock_reservation.release_leftover_after_delivery_note",
 			"alpinos.so_invoice_value.refresh_from_delivery_note",
+			# Opportunity to SO doc Section 2, 5.1: the buyer's "Your Order ... has been dispatched" email
+			"alpinos.offline_sales.buyer_emails.delivery_note_on_submit",
 			"alpinos.save_safety.check_saved",
 		],
 		"on_update": [
@@ -490,28 +613,63 @@ doc_events = {
 			"alpinos.save_safety.check_saved",
 		],
 	},
+	# Batch / MRP of each GRN row comes from the batch and MRP on it.
+	"Purchase Receipt": {
+		"before_validate": "alpinos.mrp_batch_hooks.purchase_receipt_before_validate",
+	},
 	"Batch": {
 		"before_validate": "alpinos.batch_hooks.compute_expiry_from_shelf_life",
+	},
+	# Stock with no Batch / MRP may leave only from the stock that has none (alpinos.mrp_batch).
+	"Stock Ledger Entry": {
+		"validate": "alpinos.mrp_batch.validate_outward_sle",
+		# Stock received with a new MRP adds it to the Item's MRP table (alpinos.item_mrp).
+		"on_submit": "alpinos.item_mrp.stock_ledger_on_submit",
 	},
 	"Item": {
 		"before_insert": "alpinos.item_sequence.reorder_on_insert",
 		"before_save": "alpinos.item_sequence.reorder_on_save",
-		"validate": "alpinos.product_bundle_sync.force_bundle_non_stock",
+		"validate": [
+			"alpinos.product_bundle_sync.force_bundle_non_stock",
+			"alpinos.item_mrp.item_validate",
+		],
 		"on_update": "alpinos.product_bundle_sync.sync_item_product_bundle",
 	},
 	"File": {
 		"after_insert": "alpinos.product_sale_files.make_product_sale_file_public",
+		# Offline Sales, Section 5, 19: a Quotation payment proof is never deleted by a business user.
+		"on_trash": "alpinos.offline_sales.quotation_payments.protect_proof_file",
 	},
 	# India Compliance's State spelling on every Indian Address, before it checks it
 	"Address": {
 		"before_validate": "alpinos.address_state.before_validate",
 	},
 	"Sales Order": {
+		"after_insert": [
+			"alpinos.sales_order_trail.record_creation",
+			# Opportunity to SO doc Section 6: the Quotation gets "Sales Order Created" + its SO ID
+			"alpinos.offline_sales.so_handoff.after_insert",
+			"alpinos.save_safety.check_saved",
+		],
+		"on_update": [
+			"alpinos.sales_order_trail.record_changes",
+			# reasoned commercial changes of an order from a Quotation
+			"alpinos.offline_sales.so_handoff.on_update",
+		],
+		"before_submit": "alpinos.offline_sales.so_handoff.before_submit",
+		"on_trash": "alpinos.offline_sales.so_handoff.on_trash",
 		"validate": [
 			"alpinos.sales_order_offline_buyer.validate_sales_order_offline_buyer_customer",
 			"alpinos.sales_order_offline_buyer.sync_sales_order_offline_buyer_fields",
+			# Offline Sales: a new order / a submission needs an Approved buyer with its Buyer Catalog.
+			"alpinos.offline_sales.catalog_gate.sales_order_gate",
+			# Opportunity to SO doc Section 6: Quotation-only switch, one active order per Quotation,
+			# Sales Officer cannot create from a Quotation, Billing GSTIN for Registered buyers.
+			"alpinos.offline_sales.so_handoff.sales_order_validate",
 			"alpinos.sales_order_api.validate_so_row_quantities",
 			"alpinos.sales_order_api.validate_sales_order_pricing",
+			# Multiple MRP: one MRP per SKU, and the MRP from the Item's MRP table on submit / import.
+			"alpinos.sales_mrp.validate_sales_order_mrps",
 			"alpinos.sales_order_api.validate_so_freebies_and_box_multiples",
 			"alpinos.ecom_sales_order_api.validate_ecom_sales_order",
 			"alpinos.dispatch_date_utils.validate_dispatch_date_on_save",
@@ -519,10 +677,23 @@ doc_events = {
 			"alpinos.qty_flow.sales_order_qty_remarks",
 		],
 		# check_saved is last in each list: a save the database undid is never reported as done
-		"after_insert": "alpinos.save_safety.check_saved",
-		"on_submit": ["alpinos.workflow_engine.sales_order_on_submit", "alpinos.save_safety.check_saved"],
+		"on_submit": [
+			"alpinos.workflow_engine.sales_order_on_submit",
+			"alpinos.sales_order_trail.record_submission",
+			"alpinos.sales_mrp.update_buyer_catalog_on_submit",
+			# doc Section 6 8.3: Last Order Date + Linked Sales Order on the synced catalogue rows
+			"alpinos.offline_sales.so_handoff.stamp_catalog_on_submit",
+			# doc Section 7: "Fulfillment Handoff" in the order's trail
+			"alpinos.offline_sales.so_handoff.on_submit",
+			"alpinos.save_safety.check_saved",
+		],
 		"before_cancel": "alpinos.workflow_engine.sales_order_before_cancel",
-		"on_cancel": ["alpinos.workflow_engine.sales_order_on_cancel", "alpinos.save_safety.check_saved"],
+		"on_cancel": [
+			"alpinos.workflow_engine.sales_order_on_cancel",
+			# the order's Quotation is back to Finalized for a replacement (doc Section 6)
+			"alpinos.offline_sales.so_handoff.on_cancel",
+			"alpinos.save_safety.check_saved",
+		],
 		"before_update_after_submit": "alpinos.ecom_sales_order_api.validate_po_expiry_terminal_lock",
 	},
 	"Employee Onboarding": {
@@ -556,6 +727,9 @@ doc_events = {
 			"alpinos.approval_access.grant_rm_role_for_employee",
 			# HRMS v16 reads holidays only from Holiday List Assignments; see hrms_compat.
 			"alpinos.hrms_compat.bridge_employee_holiday_list",
+			# Employee Policy Management: a change of company, department, designation,
+			# employment type or status re-evaluates the employee's policies (4.2.7).
+			"alpinos.policy_management.engine.on_employee_update",
 		]
 	},
 	"Work From Home Request": {
@@ -601,6 +775,13 @@ doc_events = {
 	}
 }
 
+# Company-wise access (alpinos.company_scope): the write guard on every document, numbering
+# per company, company tags on masters and the syncs that keep roles and User Permissions in
+# step with Company Membership. Added to the entries above rather than replacing them.
+from alpinos.company_scope.wiring import add_doc_events as _add_company_scope_events
+
+_add_company_scope_events(doc_events)
+
 # Scheduled Tasks
 # ---------------
 
@@ -610,6 +791,8 @@ scheduler_events = {
 		"alpinos.approval_access.sync_reporting_manager_roles",
 		"alpinos.workflow_engine.refresh_todays_dispatch",
 		"alpinos.so_notifications.run_daily_so_notifications",
+		# Company-wise access: undo ERPNext's Company User Permission drift.
+		"alpinos.company_scope.sync.reconcile_all",
 		# Order Fulfilment Report: background Club Download ZIPs are removed after 2 days.
 		"alpinos.order_bundle_job.cleanup"
 	],
@@ -620,6 +803,14 @@ scheduler_events = {
 		"*/30 * * * *": [
 			"alpinos.attendance_scheduler.process_auto_attendance_periodic"
 		],
+		# Offline Sales: buyers Pending Approval for 48 hours are escalated to their POCs.
+		"7 * * * *": [
+			"alpinos.offline_sales.escalation.run"
+		],
+		# Offline Sales W6: Credit payment reminders, every calendar day at 08:00 (doc Section 5).
+		"0 8 * * *": [
+			"alpinos.offline_sales.payment_reminders.run"
+		],
 		"30 11 * * *": [
 			"alpinos.attendance_alerts.notify_missing_checkins"
 		],
@@ -627,6 +818,15 @@ scheduler_events = {
 		# auto-attendance finds an Attendance already there and skips it.
 		"15 1 * * *": [
 			"alpinos.default_present.run_daily"
+		],
+		# Employee Policy Management: versions becoming effective today (records, deadlines,
+		# announcement emails), then overdue acknowledgements and their emails.
+		"10 0 * * *": [
+			"alpinos.policy_management.jobs.run_daily"
+		],
+		# Employee Policy Management: announcement email results and automatic retries.
+		"25 * * * *": [
+			"alpinos.policy_management.jobs.run_hourly"
 		]
 	}
 }
@@ -638,7 +838,16 @@ extend_bootinfo = [
 	# Frappe 16: alpinos pages open in their own Alpino sidebar, not by module (see the file).
 	"alpinos.desk_shells.extend_bootinfo",
 	"alpinos.customize_expense_claim.extend_bootinfo",
-	"alpinos.item_display_config.extend_bootinfo"
+	"alpinos.item_display_config.extend_bootinfo",
+	# Company-wise access: the switcher's companies and the active one (not cached with boot).
+	"alpinos.company_scope.api.extend_bootinfo",
+]
+
+# Company-wise access: the `company` default follows the active company after a login.
+on_session_creation = [
+	"alpinos.company_scope.active.on_session_creation",
+	# Employee Policy Management: the first ERP login is recorded and a joiner's policies assigned.
+	"alpinos.policy_management.engine.on_session_creation",
 ]
 
 # Testing
@@ -672,7 +881,14 @@ extend_bootinfo = [
 # Request Events
 # ----------------
 # Monkey-patch OAuth server on every request to extend token expiry for Raven mobile app
-before_request = ["alpinos.overrides.oauth_override.patch_oauth_server"]
+before_request = [
+	"alpinos.overrides.oauth_override.patch_oauth_server",
+	# Company-wise access: reports refuse other companies and drop their rows; a form opens
+	# read-only in a company where the user only reads.
+	"alpinos.company_scope.reports.patch",
+	"alpinos.company_scope.permissions.patch_docinfo",
+]
+before_job = ["alpinos.company_scope.reports.patch"]
 # after_request = ["alpinos.utils.after_request"]
 
 # Job Events

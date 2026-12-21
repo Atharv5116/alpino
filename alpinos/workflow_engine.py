@@ -20,6 +20,7 @@ by separate stock ledger entries.
 import frappe
 from frappe.utils import flt, getdate, now_datetime, today
 
+from alpinos.company_scope.helpers import has_company_role, users_with_roles
 from alpinos.save_safety import raise_if_undone
 
 
@@ -108,9 +109,18 @@ def _set_status(doctype, name, status):
 	frappe.db.set_value(doctype, name, "custom_workflow_status", status, update_modified=False)
 
 
-def _require_roles(roles):
-	if not (set(frappe.get_roles()) & set(roles)):
+def _require_roles(roles, company=None):
+	"""company: the document's company, where a company-wise role has to be held."""
+	if company:
+		allowed = has_company_role(list(roles), company)
+	else:
+		allowed = bool(set(frappe.get_roles()) & set(roles))
+	if not allowed:
 		frappe.throw(frappe._("You are not permitted to perform this action."))
+
+
+def _company_of(doctype, name):
+	return frappe.db.get_value(doctype, name, "company") if name else None
 
 
 # --- relationship lookups ---------------------------------------------------
@@ -264,7 +274,14 @@ def sales_order_validate(doc, method=None):
 def sales_order_before_cancel(doc, method=None):
 	"""Changes(HP) #100: no Sales Order is cancelled without a reason. cancel_document (the
 	Sales Order View's Cancel) asks for one; the desk form and bulk cancel do not, so they
-	are sent there."""
+	are sent there.
+
+	Changes(HP) #103: a Rejected order is closed; only Duplicate is left for it."""
+	if (doc.get("custom_workflow_status") or "") == SO_REJECTED:
+		frappe.throw(
+			frappe._("Sales Order {0} is Rejected. A rejected order cannot be cancelled; duplicate it to start again.").format(doc.name),
+			title=frappe._("Order Rejected"),
+		)
 	if not (doc.flags.get("cancellation_reason") or "").strip():
 		frappe.throw(
 			frappe._("Cancel this Sales Order from its Sales Order View, which asks for the reason for cancellation."),
@@ -555,6 +572,12 @@ def submit_sales_order(sales_order):
 	doc = frappe.get_doc("Sales Order", sales_order)
 	if doc.docstatus != 0:
 		frappe.throw(frappe._("This Sales Order is already submitted."))
+	# Sections 7 and 11 of the 03-10-2026 changes: a Sales Officer builds the order, the
+	# Buyer's Primary or Secondary POC signs it off. Checked here as well as through the
+	# permission hook so the refusal carries the reason rather than a bare 403.
+	from alpinos.sales_order_authority import require_submit_authority
+
+	require_submit_authority(sales_order)
 	# Frappe enforces the submit permission inside doc.submit().
 	doc.submit()
 	return frappe.db.get_value("Sales Order", sales_order, "custom_workflow_status")
@@ -564,7 +587,7 @@ def submit_sales_order(sales_order):
 def approve_sales_order(sales_order):
 	"""Warehouse approves an order pending approval -> it enters the dispatch queue:
 	Today's Dispatch if the dispatch date is due (<= today), else Future Dispatch."""
-	_require_roles(WAREHOUSE_ROLES)
+	_require_roles(WAREHOUSE_ROLES, _company_of("Sales Order", sales_order))
 	cur = frappe.db.get_value("Sales Order", sales_order, "custom_workflow_status")
 	if cur != SO_WAREHOUSE_PENDING:
 		frappe.throw(frappe._("Only an order Pending Warehouse Approval can be approved."))
@@ -584,7 +607,7 @@ def reject_sales_order(sales_order, reason=None):
 
 	A reason is mandatory and is stored on the order, so why an order was rejected
 	is answerable later without digging through the version history."""
-	_require_roles(WAREHOUSE_ROLES)
+	_require_roles(WAREHOUSE_ROLES, _company_of("Sales Order", sales_order))
 	reason = (reason or "").strip()
 	if not reason:
 		frappe.throw(frappe._("Please enter a reason for rejection."))
@@ -604,6 +627,10 @@ def reject_sales_order(sales_order, reason=None):
 		update_modified=False,
 	)
 	_set_status("Sales Order", sales_order, SO_REJECTED)
+	# an order from a Quotation frees it for a replacement (Opportunity to SO doc, Section 6)
+	from alpinos.offline_sales.so_handoff import on_rejected
+
+	on_rejected(sales_order)
 	frappe.db.commit()
 	return {"status": SO_REJECTED, "reason": reason}
 
@@ -611,7 +638,7 @@ def reject_sales_order(sales_order, reason=None):
 @frappe.whitelist()
 def mark_future_dispatch(sales_order, expected_date):
 	"""Warehouse parks an order awaiting stock, with an expected dispatch date."""
-	_require_roles(WAREHOUSE_ROLES)
+	_require_roles(WAREHOUSE_ROLES, _company_of("Sales Order", sales_order))
 	if not expected_date:
 		frappe.throw(frappe._("Expected Dispatch Date is mandatory for Future Dispatch."))
 	cur = frappe.db.get_value("Sales Order", sales_order, "custom_workflow_status")
@@ -648,7 +675,7 @@ def mark_future_dispatch(sales_order, expected_date):
 @frappe.whitelist()
 def mark_delivered(sales_order):
 	"""Sales confirms the customer received the order -> Completed (final)."""
-	_require_roles(SALES_ROLES)
+	_require_roles(SALES_ROLES, _company_of("Sales Order", sales_order))
 	cur = frappe.db.get_value("Sales Order", sales_order, "custom_workflow_status")
 	if cur != SO_DISPATCHED:
 		frappe.throw(frappe._("Only a Dispatched order can be marked Completed."))
@@ -667,7 +694,7 @@ def mark_delivered(sales_order):
 @frappe.whitelist()
 def start_picking(pick_list):
 	"""Assigned picker starts collecting items -> Picking In Progress."""
-	_require_roles(PICKER_ROLES)
+	_require_roles(PICKER_ROLES, _company_of("Pick List", pick_list))
 	doc = frappe.get_doc("Pick List", pick_list)
 	if doc.docstatus != 0:
 		frappe.throw(frappe._("Picking can only start on a draft Pick List."))
@@ -687,7 +714,7 @@ def start_picking(pick_list):
 def stop_picking(pick_list):
 	"""Picker presses Stop at the sticker-generation point -> Submission Pending
 	(picking finished; the Pick List is now ready to submit)."""
-	_require_roles(PICKER_ROLES)
+	_require_roles(PICKER_ROLES, _company_of("Pick List", pick_list))
 	if frappe.db.get_value("Pick List", pick_list, "docstatus") != 0:
 		frappe.throw(frappe._("Picking can only be stopped on a draft Pick List."))
 	if not frappe.db.get_value("Pick List", pick_list, "custom_picking_started"):
@@ -728,10 +755,13 @@ def _dm_roles(roles, text, doc=None):
 	bot = _get_bot()
 	if not bot:
 		return
+	# Only the role holders of the document's company hear about it.
+	company = doc.get("company") if doc is not None and hasattr(doc, "get") else None
+	allowed = set(users_with_roles(list(roles), company)) if company else None
 	seen = set()
 	for role in roles:
 		for user in _role_users(role) or []:
-			if user in seen:
+			if user in seen or (allowed is not None and user not in allowed):
 				continue
 			seen.add(user)
 			_send_dm(bot, user, text, doc)

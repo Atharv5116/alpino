@@ -6,6 +6,14 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
+from alpinos.company_scope.helpers import (
+	company_sql,
+	scope_companies,
+	tagged_condition,
+	tagged_names,
+	users_with_roles,
+)
+
 ALLOWED_OFFLINE_BUYER_ITEM_GROUPS = [
 	"Super Vital",
 	"SuperOne",
@@ -54,8 +62,9 @@ def get_all_records():
 		FROM `tabBuyer Items` obi
 		LEFT JOIN `tabCustomer` bcust ON bcust.name = obi.buyer
 		LEFT JOIN `tabBuyer Master` obm ON obm.customer = obi.buyer
+		WHERE 1 = 1 {scope}
 		ORDER BY obi.modified DESC
-		""",
+		""".format(scope=tagged_condition("Customer", "bcust")),
 		as_dict=True,
 	)
 	return records
@@ -76,15 +85,19 @@ def get_buyer_items(record_name):
 		fields=["name", "item_name", "item_group", "valuation_rate", "variant_of"],
 		order_by="item_group, item_name",
 	)
+	usable = set(tagged_names("Item", [i.name for i in items]))
+	items = [i for i in items if i.name in usable]
 
 	saved: dict = {}
 	buyer = None
 	if frappe.db.exists("Buyer Items", record_name):
 		doc = frappe.get_doc("Buyer Items", record_name)
 		buyer = doc.buyer
+		if buyer and not tagged_names("Customer", [buyer]):
+			frappe.throw(_("{0} is not a customer of your company.").format(buyer), frappe.PermissionError)
 		for row in doc.get("items") or []:
 			if row.item_code:
-				saved[row.item_code] = row
+				saved.setdefault(row.item_code, []).append(row)
 
 	obm_margin_by_sku: dict = {}
 	if buyer:
@@ -103,29 +116,47 @@ def get_buyer_items(record_name):
 	if obm_margin_by_sku:
 		allowed_skus = set(obm_margin_by_sku.keys()) | set(saved.keys())
 
-	result = []
-	for item in items:
-		if allowed_skus is not None and item.name not in allowed_skus:
-			continue
-		row = saved.get(item.name)
-		mrp = flt(row.mrp if row else item.valuation_rate)
-		if row:
-			margin_pct = flt(row.margin_percent)
-		else:
-			margin_pct = flt(obm_margin_by_sku.get(item.name, 0))
-		selling_rate = flt(mrp * (1 - margin_pct / 100), 2) if mrp else 0
+	from alpinos import item_mrp as IM
 
-		result.append(
+	def grid_row(item, row, mrp, margin_pct, **extra):
+		return dict(
 			{
 				"item_code": item.name,
 				"item_name": item.item_name,
 				"item_group": item.item_group or "",
 				"mrp": mrp,
 				"margin_percent": margin_pct,
-				"selling_rate": selling_rate,
+				"selling_rate": flt(mrp * (1 - margin_pct / 100), 2) if mrp else 0,
 				"selected": bool(row),
-			}
+				"row_key": item.name,
+			},
+			**extra,
 		)
+
+	result = []
+	for item in items:
+		if allowed_skus is not None and item.name not in allowed_skus:
+			continue
+		rows = saved.get(item.name) or []
+		info = IM.applicable(item.name)
+		if not info.tracked:
+			# Not in the Item MRP table yet: one row per SKU, MRP typed (as before).
+			row = rows[0] if rows else None
+			mrp = flt(row.mrp if row else item.valuation_rate)
+			margin_pct = flt(row.margin_percent) if row else flt(obm_margin_by_sku.get(item.name, 0))
+			result.append(grid_row(item, row, mrp, margin_pct))
+			continue
+		# Multiple MRP FRD 3: one row per SKU + MRP, the MRP fixed from the Item MRP table. A
+		# saved row at an MRP no longer applicable stays listed so its price is kept (3.3).
+		by_mrp = {IM.q(r.mrp): r for r in rows}
+		for mrp in list(info.mrps) + [m for m in by_mrp if m not in info.mrps]:
+			row = by_mrp.get(mrp)
+			margin_pct = flt(row.margin_percent) if row else (0 if info.multiple else flt(obm_margin_by_sku.get(item.name, 0)))
+			result.append(grid_row(
+				item, row, mrp, margin_pct,
+				row_key=f"{item.name}::{mrp:.2f}", mrp_fixed=1, multiple=int(info.multiple),
+				mrp_active=int(mrp in info.mrps),
+			))
 
 	return result
 
@@ -139,14 +170,34 @@ def save_buyer_items(record_name, items):
 	if not frappe.db.exists("Buyer Items", record_name):
 		frappe.throw(f"Record {record_name} not found")
 
+	from alpinos import item_mrp as IM
+
 	doc = frappe.get_doc("Buyer Items", record_name)
+	before = {(r.item_code, IM.q(r.mrp)) for r in doc.get("items") or [] if r.item_code}
 	doc.set("items", [])
 
+	seen = set()
 	for item in items:
 		if not item.get("selected"):
 			continue
 		mrp = flt(item.get("mrp", 0))
 		margin_pct = flt(item.get("margin_percent", 0))
+		# Multiple MRP FRD 3.4: one row per Buyer + SKU + MRP, and only an MRP from the Item MRP
+		# table (a row already saved at a retired MRP is kept as it is).
+		info = IM.applicable(item["item_code"])
+		key = (item["item_code"], IM.q(mrp)) if info.tracked else (item["item_code"], None)
+		if key in seen:
+			frappe.throw(
+				_("SKU {0} at MRP {1} is in the catalogue twice.").format(item["item_code"], IM.money(mrp))
+				if info.tracked else _("SKU {0} is in the catalogue twice.").format(item["item_code"])
+			)
+		seen.add(key)
+		if info.tracked and IM.q(mrp) not in info.mrps and (item["item_code"], IM.q(mrp)) not in before:
+			frappe.throw(
+				_("MRP {0} is not an applicable MRP for SKU {1}. Applicable MRPs: {2}.").format(
+					IM.money(mrp), item["item_code"], ", ".join(IM.money(m) for m in info.mrps) or _("none")
+				)
+			)
 		selling_rate = flt(mrp * (1 - margin_pct / 100), 2) if mrp else 0
 
 		doc.append(
@@ -204,8 +255,59 @@ def create_record(title, buyer=None, offline_buyer_master=None, description=None
 
 
 @frappe.whitelist()
+def catalog_for_buyer(buyer_master):
+	"""Changes(HP) #136: "Set Up Buyer Catalog" on a Buyer Master opens that buyer's Buyer Catalog.
+
+	The buyer's existing catalog (Buyer Items of its Customer) is opened, or one is created and
+	linked to it ("<Customer Name> Catalogue"); the buyer details come with the record. When the
+	catalog has no items yet and no Sales Order exists for the buyer, the SKUs (and MRPs) of the
+	buyer's first Quotation are returned to be preselected: the user only enters Flat Discount %.
+	A Sales Officer is refused by the Buyer Items validate (catalog_gate) as on the page."""
+	# company-scope: n/a (one Buyer Master's catalog; Buyer Items checks the Customer's company)
+	frappe.has_permission("Buyer Master", "read", buyer_master, throw=True)
+	bm = frappe.db.get_value("Buyer Master", buyer_master, ["name", "customer", "customer_business_name"], as_dict=True)
+	if not bm:
+		frappe.throw(_("Buyer Master {0} not found.").format(buyer_master))
+	name = frappe.db.get_value("Buyer Items", {"buyer": bm.customer}, "name", order_by="creation asc") if bm.customer else None
+	created = 0
+	if not name:
+		title = "{0} Catalogue".format((bm.customer_business_name or bm.customer or bm.name).strip())
+		name = create_record(title, offline_buyer_master=bm.name)
+		created = 1
+		bm.customer = frappe.db.get_value("Buyer Master", bm.name, "customer")
+
+	preselect, quotation = [], None
+	has_items = frappe.db.count("Buyer Item", {"parent": name, "parenttype": "Buyer Items"})
+	has_order = bm.customer and frappe.db.exists("Sales Order", {"customer": bm.customer, "docstatus": ("<", 2)})
+	if not has_items and not has_order:
+		first = frappe.get_all(
+			"Quotation",
+			filters={"quotation_to": "Buyer Master", "party_name": bm.name, "docstatus": ("<", 2)},
+			or_filters=[["custom_quotation_status", "is", "not set"], ["custom_quotation_status", "!=", "Cancelled"]],
+			fields=["name"],
+			order_by="creation asc",
+			limit=1,
+		)
+		if first:
+			quotation = first[0].name
+			seen = set()
+			for r in frappe.get_all(
+				"Quotation Item",
+				filters={"parent": quotation, "parenttype": "Quotation"},
+				fields=["item_code", "custom_mrp"],
+				order_by="idx asc",
+			):
+				key = (r.item_code, round(flt(r.custom_mrp), 2))
+				if r.item_code and key not in seen:
+					seen.add(key)
+					preselect.append({"item_code": r.item_code, "mrp": flt(r.custom_mrp)})
+	return {"name": name, "created": created, "quotation": quotation, "preselect": preselect}
+
+
+@frappe.whitelist()
 def get_parent_group_filter_data(item_groups):
 	"""Return parent Item Groups and each parent's descendant group names."""
+	# company-scope: n/a (reads only the GLOBAL Item Group tree)
 	if isinstance(item_groups, str):
 		item_groups = json.loads(item_groups)
 	item_groups = list({g for g in item_groups if g})
@@ -294,7 +396,7 @@ def get_variant_items_for_group(item_group):
 	if not group_names:
 		return []
 
-	return frappe.get_all(
+	items = frappe.get_all(
 		"Item",
 		filters={
 			"disabled": 0,
@@ -306,6 +408,8 @@ def get_variant_items_for_group(item_group):
 		order_by="item_group asc, item_name asc",
 		limit_page_length=2000,
 	)
+	usable = set(tagged_names("Item", [i.name for i in items]))
+	return [i for i in items if i.name in usable]
 
 
 @frappe.whitelist()
@@ -342,6 +446,7 @@ def sellable_item_link_query(doctype, txt, searchfield, start, page_len, filters
 			AND (IFNULL(i.variant_of, '') != '' OR IFNULL(i.custom_is_bundle, 0) = 1)
 			AND (i.name LIKE %(txt)s OR i.item_name LIKE %(txt)s)
 			{ct_clause}
+			{tagged_condition("Item", "i")}
 		ORDER BY i.name
 		LIMIT %(start)s, %(page_len)s
 		""",
@@ -353,6 +458,7 @@ def sellable_item_link_query(doctype, txt, searchfield, start, page_len, filters
 def get_item_channel_tree():
 	"""Channels with their Alpino Customer Types (for the Item 'Allowed Customer Types' widget).
 	A trailing group with channel='' holds customer types that have no channel assigned."""
+	# company-scope: n/a (reads only GLOBAL masters: Channel, Alpino Customer Type)
 	channels = frappe.get_all("Channel", pluck="name", order_by="name")
 	types = frappe.get_all("Alpino Customer Type", fields=["name", "channel"], order_by="name")
 	by_channel = {}
@@ -372,6 +478,7 @@ def party_owner_user_query(doctype, txt, searchfield, start, page_len, filters):
 	txt = txt or ""
 
 	if frappe.db.exists("DocType", "Sales Person") and frappe.db.exists("DocType", "Employee"):
+		# Sales people of the companies in view (their Employee's company)
 		rows = frappe.db.sql(
 			"""
 			SELECT DISTINCT u.name, u.full_name
@@ -383,14 +490,18 @@ def party_owner_user_query(doctype, txt, searchfield, start, page_len, filters):
 			WHERE IFNULL(u.enabled, 0) = 1
 				AND IFNULL(u.user_type, 'System User') = 'System User'
 				AND (u.name LIKE %(txt)s OR IFNULL(u.full_name, '') LIKE %(txt)s)
+				{scope}
 			ORDER BY u.full_name ASC
 			LIMIT %(page_len)s OFFSET %(start)s
-			""",
+			""".format(scope=company_sql("Employee", "e")),
 			{"txt": f"%{txt}%", "start": int(start), "page_len": int(page_len)},
 		)
 		if rows:
 			return rows
 
+	holders = _role_holders(("Sales User", "Sales Manager"))
+	if holders is not None and not holders:
+		return []
 	return frappe.db.sql(
 		"""
 		SELECT DISTINCT u.name, u.full_name
@@ -399,39 +510,27 @@ def party_owner_user_query(doctype, txt, searchfield, start, page_len, filters):
 	WHERE hr.role IN ('Sales User', 'Sales Manager')
 		AND IFNULL(u.enabled, 0) = 1
 		AND (u.name LIKE %(txt)s OR IFNULL(u.full_name, '') LIKE %(txt)s)
+		{users}
 	ORDER BY u.full_name ASC
 	LIMIT %(page_len)s OFFSET %(start)s
-	""",
-	{"txt": f"%{txt}%", "start": int(start), "page_len": int(page_len)},
+	""".format(users="AND u.name IN %(users)s" if holders is not None else ""),
+	{"txt": f"%{txt}%", "start": int(start), "page_len": int(page_len), "users": tuple(holders or ())},
 )
 
 
-POC_ECOM_ROLES = ("E-Commerce Admin", "E-Commerce Coordinator", "E-Commerce Manager")
-POC_SALES_ROLES = ("Sales User", "Sales Manager")
+def _role_holders(roles):
+	"""Users holding `roles` in a company in view (company-wise roles); None = anyone."""
+	companies = scope_companies()
+	if companies is None:
+		return None
+	users = set()
+	for company in companies:
+		users.update(users_with_roles(list(roles), company))
+	return users
 
 
-@frappe.whitelist()
-@frappe.validate_and_sanitize_search_inputs
-def poc_employee_query(doctype, txt, searchfield, start, page_len, filters):
-	"""POC Employee link: Employees whose User holds the role(s) for the buyer's Channel."""
-	channel = ((filters or {}).get("channel") or "").strip()
-	roles = list(POC_ECOM_ROLES if channel == "E-com" else POC_SALES_ROLES)
-	txt = txt or ""
-	placeholders = ", ".join(["%s"] * len(roles))
-	return frappe.db.sql(
-		f"""
-		SELECT DISTINCT e.name, e.employee_name
-		FROM `tabEmployee` e
-		INNER JOIN `tabHas Role` hr ON hr.parent = e.user_id AND hr.parenttype = 'User'
-		WHERE IFNULL(e.status, 'Active') = 'Active'
-			AND IFNULL(e.user_id, '') <> ''
-			AND hr.role IN ({placeholders})
-			AND (e.name LIKE %s OR IFNULL(e.employee_name, '') LIKE %s)
-		ORDER BY e.employee_name ASC
-		LIMIT %s OFFSET %s
-		""",
-		roles + [f"%{txt}%", f"%{txt}%", int(page_len), int(start)],
-	)
+# Changes(HP) #75: Employee Name (poc_employee) and its picker are gone; Sales Officer(s),
+# Primary POC(s) and Secondary POC are the only employee-responsibility fields.
 
 
 @frappe.whitelist()
