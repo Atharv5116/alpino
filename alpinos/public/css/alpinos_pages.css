@@ -7,7 +7,11 @@
      ecom-sales-order-entry, ecom-sales-order-entry-list,
      pick_list_entry, pick_list_list,
      delivery_note_entry, delivery_note_entry_list,
-     post-delivery-queue
+     post-delivery-queue,
+     purchase_inward_list, purchase_qc_list,
+     purchase_inward_entry, purchase_qc_entry,
+     purchase_invoice_list, purchase_invoice_entry,
+     purchase_quarantine_list, purchase_quarantine_view
 
    The only globally-defined class names are the opt-in .alp-* utilities,
    which no existing page uses, so they cannot affect other pages.
@@ -28,7 +32,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(.page-head, .page-body) .container {
   max-width: 100% !important;
   width: 100% !important;
@@ -77,7 +93,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .eso-card,
   .mt-ecom-card,
@@ -126,7 +154,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .eso-card-title,
   .table-section-title,
@@ -155,7 +195,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .eso-card-title,
   .table-section-title,
@@ -197,7 +249,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .so-table,
   .so-list-table,
@@ -232,7 +296,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .so-table,
   .so-list-table,
@@ -271,7 +347,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .so-table,
   .so-list-table,
@@ -305,7 +393,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .so-table,
   .so-list-table,
@@ -332,7 +432,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) :is(
   .so-list-row,
   .eso-list-row,
@@ -370,7 +482,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) .layout-main-section :is(.form-control, .btn) {
   border-radius: 6px;
 }
@@ -386,7 +510,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) .page-head .page-actions {
   flex-wrap: wrap;
   row-gap: 6px;
@@ -448,6 +584,97 @@
   justify-content: flex-end;
 }
 
+/* ---------------------------------------------------------------- alp-figures
+   A block of derived figures read as a single column: label left, value right, one
+   per line, every value ending on the same edge.
+
+   Across four bootstrap columns the same figures wrap at arbitrary points, the last
+   row is left ragged, and nothing lines up -- which is the one thing a column of
+   numbers has to do. A frappe control draws its label ABOVE its value, so the two are
+   laid side by side here instead.
+
+   Put it on the wrapper; each child stays an ordinary .eso-fld. */
+.alp-figures {
+  max-width: 360px;
+  /* On the right of its card, where a total is looked for (PO, Inward, QC, Quarantine,
+     GRN, Invoice). */
+  margin-left: auto;
+}
+.alp-figures .eso-fld {
+  margin-bottom: 0;
+}
+.alp-figures .form-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  margin-bottom: 0;
+  padding: 3px 0;
+}
+.alp-figures .control-label {
+  margin: 0;
+  white-space: nowrap;
+}
+.alp-figures .control-input-wrapper {
+  flex: 0 0 auto;
+}
+.alp-figures .control-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-bottom: none;
+  min-height: 0;
+  padding: 0;
+}
+/* The closing figure is what people look for, so it is set off like a total. */
+.alp-figures .alp-figures-total .form-group {
+  border-top: 1px solid var(--border-color, #e2e2e2);
+  margin-top: 3px;
+  padding-top: 6px;
+  font-weight: 600;
+}
+
+/* -------------------------------------------------------- alp-actions--sticky
+   The document actions stay reachable while the page scrolls. These screens run to
+   several thousand pixels -- item lines, a QC checklist, a payment history -- and
+   Save, Submit and Approve all lived at one end of that. Finding them meant scrolling
+   past everything you had just filled in.
+
+   `top` clears the desk navbar, which is fixed, so a sticky element that stopped at 0
+   would slide underneath it.
+
+   The background is NOT optional: a sticky bar is painted over whatever scrolls beneath
+   it, and without it the rows underneath show through the gaps between buttons. The
+   negative margins and matching padding let that background reach the full width of the
+   card column rather than leaving a transparent gutter either side.
+
+   Sticky is inherited-overflow sensitive: it stops working inside ANY ancestor with
+   overflow hidden/auto/scroll. If a bar ever stops sticking, look there first, not at
+   this rule. */
+.alp-actions--sticky {
+  position: sticky;
+  top: var(--navbar-height, 48px);
+  z-index: 6;
+  background: var(--fg-color, #fff);
+  /* The gutter is the PAGE's own side padding, pulled back so the background reaches the
+     full width of the card column. Pages that set no padding leave it at 0; hard-coding
+     12px made the bar overhang those by 12px on each side. */
+  margin-left: calc(-1 * var(--alp-sticky-gutter, 0px));
+  margin-right: calc(-1 * var(--alp-sticky-gutter, 0px));
+  padding: 10px var(--alp-sticky-gutter, 0px);
+  border-bottom: 1px solid var(--border-color, #e2e2e2);
+}
+
+/* The Purchase screens wrap their body in padding: 12px, so the bar has that much to
+   reach back over. The Production screens use no wrapper padding and keep the 0 default. */
+.purchase-order-entry,
+.purchase-inward-entry,
+.purchase-qc-entry,
+.purchase-grn-view,
+.purchase-invoice-entry,
+.purchase-quarantine-view {
+  --alp-sticky-gutter: 12px;
+}
+
 /* Section title utility (same look as section 3) for pages whose headings are
    bare h6/divs with no class hook — mirrored here so it works standalone */
 .alp-section-title {
@@ -486,7 +713,19 @@
     [data-page-route="pick_list_list"],
     [data-page-route="delivery_note_entry"],
     [data-page-route="delivery_note_entry_list"],
-    [data-page-route="post-delivery-queue"]
+    [data-page-route="post-delivery-queue"],
+    [data-page-route="purchase_inward_list"],
+    [data-page-route="purchase_qc_list"],
+    [data-page-route="purchase_inward_entry"],
+    [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
   ) :is(
     .eso-card,
     .mt-ecom-card,
@@ -517,7 +756,19 @@
     [data-page-route="pick_list_list"],
     [data-page-route="delivery_note_entry"],
     [data-page-route="delivery_note_entry_list"],
-    [data-page-route="post-delivery-queue"]
+    [data-page-route="post-delivery-queue"],
+    [data-page-route="purchase_inward_list"],
+    [data-page-route="purchase_qc_list"],
+    [data-page-route="purchase_inward_entry"],
+    [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
   ) :is(.page-head, .page-body) .container {
     padding-left: 12px;
     padding-right: 12px;
@@ -553,7 +804,19 @@
     [data-page-route="pick_list_list"],
     [data-page-route="delivery_note_entry"],
     [data-page-route="delivery_note_entry_list"],
-    [data-page-route="post-delivery-queue"]
+    [data-page-route="post-delivery-queue"],
+    [data-page-route="purchase_inward_list"],
+    [data-page-route="purchase_qc_list"],
+    [data-page-route="purchase_inward_entry"],
+    [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
   ) :is(
     .so-table,
     .so-list-table,
@@ -586,7 +849,19 @@
     [data-page-route="pick_list_list"],
     [data-page-route="delivery_note_entry"],
     [data-page-route="delivery_note_entry_list"],
-    [data-page-route="post-delivery-queue"]
+    [data-page-route="post-delivery-queue"],
+    [data-page-route="purchase_inward_list"],
+    [data-page-route="purchase_qc_list"],
+    [data-page-route="purchase_inward_entry"],
+    [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
   ) .layout-main-section :is(
     .form-control:not(.input-xs),
     .btn:not(.btn-xs)
@@ -657,7 +932,19 @@
   [data-page-route="pick_list_list"],
   [data-page-route="delivery_note_entry"],
   [data-page-route="delivery_note_entry_list"],
-  [data-page-route="post-delivery-queue"]
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
 ) .indicator-pill {
   height: auto !important;
   min-height: 20px;
@@ -851,10 +1138,244 @@
   margin-right: auto !important;
 }
 
+/* ----------------------------------------------------------------------------
+   Frappe's page header ships an EMPTY status pill.
+
+   frappe/public/js/frappe/ui/page.html renders
+       <span class="indicator-pill whitespace-nowrap"></span>
+   unconditionally, and page.set_indicator() is what fills it. A custom desk page
+   that never calls set_indicator therefore paints a bare grey lozenge next to its
+   title, which reads as a status that failed to load. Collapse it while it is
+   empty; the moment anything calls set_indicator the rule stops matching and the
+   pill appears on its own.
+   ---------------------------------------------------------------------------- */
+:is(
+  [data-page-route="sales-order-entry"],
+  [data-page-route="sales-order-entry-list"],
+  [data-page-route="sales-order-entry-view"],
+  [data-page-route="ecom-sales-order-entry"],
+  [data-page-route="ecom-sales-order-entry-list"],
+  [data-page-route="pick_list_entry"],
+  [data-page-route="pick_list_list"],
+  [data-page-route="delivery_note_entry"],
+  [data-page-route="delivery_note_entry_list"],
+  [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
+) .page-head .indicator-pill:empty {
+  display: none !important;
+}
+
+/* ----------------------------------------------------------------------------
+   No extra gap between the page title and the page body.
+
+   These routes used to reserve var(--navbar-height) (48px) above .page-body so the
+   sticky page head could not paint over the first line of the body. On the current
+   desk the head sits in normal flow (measured on purchase_order_entry: head 48-108px,
+   body from 113px with no padding), so that reservation was only an empty band under
+   the title on every Goods Inward screen. Removed; the rule is kept at 0 so a theme
+   default cannot bring the band back.
+   ---------------------------------------------------------------------------- */
+:is(
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
+  [data-page-route="purchase_order_list"]
+) .page-body {
+  padding-top: 0;
+}
+
 /* The sticky page head (position: sticky; top: var(--navbar-height)) does not reflow
    the body below it, so the first row of the Order Fulfilment Report hid under it. */
 [data-page-route="invoice-download-queue"] .page-body {
   padding-top: var(--navbar-height, 48px);
+}
+
+/* -------------------------------------------------------------- alpinos-readonly
+   A card that is no longer this user's to edit -- submitted, awaiting approval, or
+   another team's half of a shared document.
+
+   It is NOT dimmed. The old treatment (opacity:.55 on the whole card) faded the values
+   at exactly the moment the document stops being a form and becomes a record people
+   need to read. Instead public/js/alpinos_readonly.js turns each field read-only, which
+   Frappe already renders as plain text with no input box -- the way the Approval section
+   and the GRN and Invoice screens have always looked.
+
+   What is left here is the cleanup that the read-only swap cannot do by itself: controls
+   built with `only_input` inside a table cell have no display area to fall back to, so
+   they stay as disabled inputs, and a disabled input is greyed out by the browser. These
+   rules put the contrast back and take away the affordances that would invite an edit. */
+/* Same shape as a field that was ALWAYS read-only, which Frappe paints as
+   .control-value.like-disabled-input: no box, one hairline underneath. A disabled input
+   used to get border-color: transparent instead, so on a closed document the fields that
+   were born read-only kept an underline and the ones that had just been locked lost
+   theirs -- the same row of values, drawn two different ways. */
+.alpinos-readonly input:not([type="checkbox"]):not([type="radio"]),
+.alpinos-readonly select,
+.alpinos-readonly textarea {
+	background-color: transparent !important;
+	border: none !important;
+	border-bottom: 1px solid var(--border-color, #e2e2e2) !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	padding-left: 0 !important;
+	color: var(--text-color, #1f272e) !important;
+	/* WebKit fades disabled text through its own property, which `color` does not reach. */
+	-webkit-text-fill-color: var(--text-color, #1f272e) !important;
+	opacity: 1 !important;
+	cursor: default !important;
+}
+
+/* A checkbox is the exception, and it has to be one.
+   A text field carries its value in its TEXT, so stripping the box around it loses
+   nothing. A checkbox carries its value in the BOX -- the tick is drawn from the
+   background and border -- so the rule above erased it: a ticked Is Default read as
+   unticked on every submitted BOM, which is worse than showing nothing at all.
+   Kept fully drawn and at full contrast; the disabled attribute is what stops it being
+   changed, not the styling. */
+.alpinos-readonly input[type="checkbox"],
+.alpinos-readonly input[type="radio"] {
+	opacity: 1 !important;
+	filter: none !important;
+	cursor: default !important;
+	accent-color: var(--checkbox-color, var(--primary, #171717));
+}
+
+/* A locked Select keeps the chevron, which is the one affordance that still says
+   "pick something here". */
+.alpinos-readonly select {
+	appearance: none !important;
+	-webkit-appearance: none !important;
+	background-image: none !important;
+}
+
+/* Inside a grid the underline doubles up with the cell border and reads as a mistake. */
+.alpinos-readonly td input,
+.alpinos-readonly td select,
+.alpinos-readonly td textarea {
+	border-bottom: none !important;
+}
+
+/* Row actions are not "unavailable", they are meaningless on a closed document. */
+.alpinos-readonly .btn-add-row,
+.alpinos-readonly .btn-remove-row,
+.alpinos-readonly .btn-remove,
+.alpinos-readonly .alp-actions {
+	display: none !important;
+}
+
+/* The "Clear Link" cross that Frappe hangs on every Link field (controls/link.js).
+   It is an <a>, not an input, so `disabled` never reached it: on a submitted order the
+   cross was still live and still emptied the field. Its sibling .btn-open stays -- being
+   able to jump to the vendor is exactly what a read-only record is for. */
+.alpinos-readonly .btn-clear {
+	display: none !important;
+}
+
+/* ----------------------------------------------------------------------------
+   8. SALES ORDER ON A PHONE
+   "Buyer Master & Sales Order - Required Changes" (03-10-2026), section 22.
+
+   The requirement is explicit that the Sales Order must not merely open on a phone
+   but be usable to fill: no cut-off labels, touch-sized inputs, readable item tables,
+   reachable action buttons, and validation messages visible beside the field they
+   belong to. These rules sit on top of the breakpoints above and target only the
+   Sales Order pages.
+   ---------------------------------------------------------------------------- */
+
+@media (max-width: 768px) {
+  :is(
+    [data-page-route="sales-order-entry"],
+    [data-page-route="sales-order-entry-view"],
+    [data-page-route="ecom-sales-order-entry"]
+  ) {
+    /* A label that wraps is readable; one that is clipped is not. */
+    .control-label,
+    .so-view-kv td:first-child,
+    .alp-section-title {
+      white-space: normal !important;
+      word-break: break-word;
+      line-height: 1.35;
+    }
+
+    /* Touch targets. 38px is the smallest a thumb lands on reliably. */
+    input.form-control,
+    select.form-control,
+    textarea.form-control,
+    .awesomplete input,
+    .btn {
+      min-height: 38px !important;
+      font-size: 15px !important;   /* 16px-ish stops iOS zooming on focus */
+    }
+
+    /* The item grid scrolls sideways rather than squeezing every column to nothing,
+       and the SKU stays put so a row never loses its identity mid-scroll. */
+    .so-items-wrapper,
+    .eso-items-wrapper,
+    .so-view-table-wrap,
+    .v-activity-trail-wrap,
+    .v-previous-orders-wrap {
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    .so-items-wrapper table th:first-child,
+    .so-items-wrapper table td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--card-bg, #fff);
+    }
+
+    /* The commercial cells people actually type into stay wide enough to read. */
+    .so-items-wrapper table :is(th, td) {
+      min-width: 92px;
+      white-space: nowrap;
+    }
+
+    /* Action bar wraps instead of pushing Submit off the edge. */
+    .page-actions,
+    .custom-actions {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      gap: 6px;
+    }
+    .page-actions .btn,
+    .custom-actions .btn {
+      flex: 0 1 auto;
+    }
+
+    /* A validation message belongs beside its field, not off-screen. */
+    .form-group .help-box,
+    .form-group .invalid-feedback,
+    .has-error .help-block {
+      white-space: normal !important;
+      font-size: 12px;
+    }
+
+    /* The two sections from 16-21 are part of the page, so they get the same treatment. */
+    :is(.sec-activity-trail, .sec-previous-orders) table :is(th, td) {
+      font-size: 12px;
+      padding: 6px 8px !important;
+    }
+  }
 }
 
 /* ----------------------------------------------------------------------------
@@ -881,6 +1402,18 @@
   [data-page-route="pick_list_entry"],
   [data-page-route="pick_list_list"],
   [data-page-route="post-delivery-queue"],
+  [data-page-route="purchase_grn_list"],
+  [data-page-route="purchase_grn_view"],
+  [data-page-route="purchase_invoice_entry"],
+  [data-page-route="purchase_invoice_list"],
+  [data-page-route="purchase_inward_entry"],
+  [data-page-route="purchase_inward_list"],
+  [data-page-route="purchase_order_entry"],
+  [data-page-route="purchase_order_list"],
+  [data-page-route="purchase_qc_entry"],
+  [data-page-route="purchase_qc_list"],
+  [data-page-route="purchase_quarantine_list"],
+  [data-page-route="purchase_quarantine_view"],
   [data-page-route="sales-order-entry"],
   [data-page-route="sales-order-entry-list"],
   [data-page-route="sales-order-entry-view"],
@@ -1097,94 +1630,6 @@ body:has(.data-import-dialog.show) .es-toast,
 body[data-route^="Form/Data Import"] .es-toast {
   min-width: 0;
   max-width: min(360px, calc(100vw - 24px));
-}
-
-/* ----------------------------------------------------------------------------
-   8. SALES ORDER ON A PHONE
-   "Buyer Master & Sales Order - Required Changes" (03-10-2026), section 22.
-
-   The requirement is explicit that the Sales Order must not merely open on a phone
-   but be usable to fill: no cut-off labels, touch-sized inputs, readable item tables,
-   reachable action buttons, and validation messages visible beside the field they
-   belong to. These rules sit on top of the breakpoints above and target only the
-   Sales Order pages.
-   ---------------------------------------------------------------------------- */
-
-@media (max-width: 768px) {
-  :is(
-    [data-page-route="sales-order-entry"],
-    [data-page-route="sales-order-entry-view"],
-    [data-page-route="ecom-sales-order-entry"]
-  ) {
-    /* A label that wraps is readable; one that is clipped is not. */
-    .control-label,
-    .so-view-kv td:first-child,
-    .alp-section-title {
-      white-space: normal !important;
-      word-break: break-word;
-      line-height: 1.35;
-    }
-
-    /* Touch targets. 38px is the smallest a thumb lands on reliably. */
-    input.form-control,
-    select.form-control,
-    textarea.form-control,
-    .awesomplete input,
-    .btn {
-      min-height: 38px !important;
-      font-size: 15px !important;   /* 16px-ish stops iOS zooming on focus */
-    }
-
-    /* The item grid scrolls sideways rather than squeezing every column to nothing,
-       and the SKU stays put so a row never loses its identity mid-scroll. */
-    .so-items-wrapper,
-    .eso-items-wrapper,
-    .so-view-table-wrap,
-    .v-activity-trail-wrap,
-    .v-previous-orders-wrap {
-      overflow-x: auto !important;
-      -webkit-overflow-scrolling: touch;
-    }
-    .so-items-wrapper table th:first-child,
-    .so-items-wrapper table td:first-child {
-      position: sticky;
-      left: 0;
-      z-index: 2;
-      background: var(--card-bg, #fff);
-    }
-
-    /* The commercial cells people actually type into stay wide enough to read. */
-    .so-items-wrapper table :is(th, td) {
-      min-width: 92px;
-      white-space: nowrap;
-    }
-
-    /* Action bar wraps instead of pushing Submit off the edge. */
-    .page-actions,
-    .custom-actions {
-      display: flex !important;
-      flex-wrap: wrap !important;
-      gap: 6px;
-    }
-    .page-actions .btn,
-    .custom-actions .btn {
-      flex: 0 1 auto;
-    }
-
-    /* A validation message belongs beside its field, not off-screen. */
-    .form-group .help-box,
-    .form-group .invalid-feedback,
-    .has-error .help-block {
-      white-space: normal !important;
-      font-size: 12px;
-    }
-
-    /* The two sections from 16-21 are part of the page, so they get the same treatment. */
-    :is(.sec-activity-trail, .sec-previous-orders) table :is(th, td) {
-      font-size: 12px;
-      padding: 6px 8px !important;
-    }
-  }
 }
 
 /* Changes(HP) #140: Standalone Sales Orders page (laid out like Company Access) */

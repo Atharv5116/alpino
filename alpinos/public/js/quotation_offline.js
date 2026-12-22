@@ -30,6 +30,20 @@
 
 	// ------------------------------------------------------------------ rows
 
+	function ask_mrp(item_code, options) {
+		return new Promise((resolve) => {
+			frappe.prompt(
+				[{
+					fieldname: "mrp", fieldtype: "Select", label: __("MRP"), reqd: 1,
+					options: options.map((m) => ({ value: String(m), label: format_currency(m) })),
+				}],
+				(v) => resolve(flt(v.mrp)),
+				__("Select the MRP for SKU {0}", [item_code]),
+				__("Select")
+			);
+		});
+	}
+
 	// ERPNext's own rate / totals follow the Sales Order engine's net rate; the server reprices on save
 	function apply_rate(frm, cdt, cdn) {
 		const row = locals[cdt] && locals[cdt][cdn];
@@ -113,12 +127,18 @@
 		if (!row || !row.item_code || !frm.doc.party_name) return Promise.resolve();
 		const args = {
 			party_name: frm.doc.party_name, quotation_to: frm.doc.quotation_to, item_code: row.item_code,
-			qty: row.qty || 0, site_name: frm.doc.custom_site_name || "",
+			qty: row.qty || 0, mrp: row.custom_mrp || null, site_name: frm.doc.custom_site_name || "",
 			order_type: frm.doc.order_type || "",
 		};
 		return frappe.xcall(API + "line_values", args).then((v) => {
 			const cur = locals[cdt] && locals[cdt][cdn];
 			if (!cur || cur.item_code !== args.item_code) return;
+			if (fresh && v.needs_mrp && (v.mrp_options || []).length > 1) {
+				return ask_mrp(args.item_code, v.mrp_options).then((mrp) => {
+					cur.custom_mrp = mrp;
+					return price_row(frm, cdt, cdn, true);
+				});
+			}
 			const fields = fresh ? Object.keys(v).filter((k) => k.startsWith("custom_")) : ["custom_boxes"];
 			frm.__pricing = true;
 			fields.forEach((f) => frappe.model.set_value(cdt, cdn, f, v[f]));

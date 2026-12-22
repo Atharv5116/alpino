@@ -194,7 +194,7 @@ def log_catalog_row(buyer, item_code, mrp, old_row, new_row, action):
 		)
 
 
-def log_margin_sync(customer, item_code, new_margin):
+def log_margin_sync(customer, item_code, new_margin, mrp=None):
 	"""Trail lines for the catalogue rows a submitted Sales Order is about to re-margin.
 
 	sales_order_offline_buyer.update_offline_buyer_margin_if_changed writes those rows with a
@@ -209,6 +209,8 @@ def log_margin_sync(customer, item_code, new_margin):
 		return
 	conditions["parent"] = ("in", parents)
 	for row in frappe.get_all("Buyer Item", filters=conditions, fields=["item_code", "mrp", "margin_percent", "selling_rate"]):
+		if mrp and round(flt(row.mrp), 2) != round(flt(mrp), 2):
+			continue
 		if abs(flt(row.margin_percent) - flt(new_margin)) < 0.005:
 			continue
 		log_catalog_row(

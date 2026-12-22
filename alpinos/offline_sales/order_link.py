@@ -355,14 +355,17 @@ def visible_items(buyer, txt=None, names=None, limit=30):
 def price(customer, item_code, qty=0):
 	"""Read-only pricing of one product (doc 3.4): Buyer Catalog where configured, otherwise
 	MRP with 0% Flat Discount (the row is never blocked). Same lookup as the Sales Order."""
+	from alpinos import item_mrp as IM
 	from alpinos.sales_order_offline_buyer import get_offline_buyer_item_rate
 
-	rate = get_offline_buyer_item_rate(customer, item_code)
+	info = IM.applicable(item_code)
+	mrp = IM.q(info.mrps[-1]) if info.tracked and info.mrps else None  # the current (highest) active MRP
+	rate = get_offline_buyer_item_rate(customer, item_code, mrp if info.tracked else None)
 	if rate and rate.get("rate") not in (None, ""):
-		mrp = flt(rate.get("mrp"))
+		mrp = flt(mrp if info.tracked else rate.get("mrp"))
 		flat, selling = flt(rate.get("margin_percent")), flt(rate.get("rate"))
 	else:
-		mrp = flt(frappe.db.get_value("Item", item_code, "valuation_rate"))
+		mrp = flt(mrp) if info.tracked else flt(frappe.db.get_value("Item", item_code, "valuation_rate"))
 		flat, selling = 0.0, mrp
 	return {"mrp": mrp, "flat_discount": flat, "selling_price": selling, "amount": flt(cint(qty) * selling, 2)}
 

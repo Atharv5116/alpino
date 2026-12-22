@@ -121,28 +121,30 @@ def _person(suffix, *roles):
 
 
 def _items():
-	# sellable SKUs already sold, priced at the Item's rate until the test catalogue prices them
+	from alpinos import item_mrp as IM
+
 	rows = frappe.db.sql(
 		"""SELECT i.name, i.valuation_rate,
+			(SELECT COUNT(*) FROM `tabItem MRP` m WHERE m.parent = i.name AND m.active = 1 AND m.mrp > 0) AS active_mrps,
+			(SELECT COUNT(*) FROM `tabItem MRP` m WHERE m.parent = i.name) AS mrp_rows,
 			(SELECT conversion_factor FROM `tabUOM Conversion Detail` u WHERE u.parent = i.name AND u.uom = 'Box' LIMIT 1) AS box
-		FROM tabItem i WHERE i.disabled = 0 AND i.is_sales_item = 1 AND i.has_variants = 0 AND i.valuation_rate > 0
-			AND EXISTS (SELECT 1 FROM `tabSales Order Item` s WHERE s.item_code = i.name)
-		ORDER BY i.name""",
+		FROM tabItem i WHERE i.disabled = 0 AND i.is_sales_item = 1 AND i.has_variants = 0 ORDER BY i.name""",
 		as_dict=True,
 	)
-	F.single = next((r.name for r in rows if flt(r.box) > 1), None) or rows[0].name
-	F.single_mrp = flt(next(r.valuation_rate for r in rows if r.name == F.single), 2)
+	single = [r for r in rows if r.active_mrps == 1 and r.mrp_rows == 1]
+	F.single = next((r.name for r in single if flt(r.box) > 1), None) or single[0].name
+	F.single_mrp = IM.applicable(F.single).mrps[0]
 	F.box = flt(next((r.box for r in rows if r.name == F.single), 0))
-	others = [r for r in rows if r.name != F.single]
-	F.single2 = others[0].name
-	F.second, F.second_mrp = others[1].name, flt(others[1].valuation_rate, 2)  # the second catalogue SKU
-	F.plain = others[2].name  # never in the catalogue
+	F.single2 = next(r.name for r in single if r.name != F.single)
+	F.multi = next(r.name for r in rows if r.active_mrps > 1)
+	F.multi_mrps = IM.applicable(F.multi).mrps
+	F.plain = next(r.name for r in rows if r.mrp_rows == 0 and flt(r.valuation_rate) > 0)
 	F.plain_rate = flt(frappe.db.get_value("Item", F.plain, "valuation_rate"))
 	# a freebie is a Marketing Material SKU (doc 3.3)
 	from alpinos.dispatch_report_api import _marketing_material_items
 
 	mm = sorted(_marketing_material_items() - {F.plain})
-	F.freebie = mm[0] if mm else others[3].name
+	F.freebie = mm[0] if mm else next(r.name for r in rows if r.mrp_rows == 0 and r.name != F.plain)
 
 
 def _fixtures():
@@ -225,10 +227,11 @@ def set_status(name, status, catalog=None):
 def _catalog(buyer):
 	from alpinos import offline_buyer_api as api
 
+	F.multi_rate = flt(F.multi_mrps[0] * 0.9, 2)  # the catalogue stores MRP x (1 - Flat %)
 	record = api.create_record(f"{TAG} Catalogue {buyer.name}", offline_buyer_master=buyer.name)
 	api.save_buyer_items(record, json.dumps([
 		{"selected": 1, "item_code": F.single, "item_name": F.single, "mrp": F.single_mrp, "margin_percent": 20},
-		{"selected": 1, "item_code": F.second, "item_name": F.second, "mrp": F.second_mrp, "margin_percent": 10,
+		{"selected": 1, "item_code": F.multi, "item_name": F.multi, "mrp": F.multi_mrps[0], "margin_percent": 10,
 			},
 	]))
 
@@ -448,6 +451,26 @@ def _pricing():
 		_assert(flt(row.custom_selling_price) == flt(F.plain_rate, 2) and flt(row.custom_line_amount) == flt(3 * F.plain_rate, 2), str(row.custom_selling_price))
 
 	check("2 / 3.2 SKU not in the catalogue: Flat 0 %, Selling Price = MRP, never blocked", _fallback)
+
+	def _multi():
+		m1, m2 = F.multi_mrps[0], F.multi_mrps[1]
+		doc = new_opp(F.so1.user, F.ready.name, [(F.multi, 2)])
+		_assert(flt(doc.items[0].custom_mrp) == 0 and flt(doc.items[0].custom_selling_price) == 0, "a multi-MRP SKU got an MRP by itself")
+		err = refused(lambda: act(F.so1.user, doc.name, "submit"))
+		_assert("Select the MRP" in err, f"submit without MRP: {err}")
+		d = opp_doc(F.ready.name, [(F.multi, 2), (F.multi, 1)])
+		d["items"][0]["custom_mrp"] = m1
+		d["items"][1]["custom_mrp"] = m2
+		doc = as_(F.so1.user, lambda: frappe.get_doc(d).insert())
+		a, b = doc.items
+		_assert(flt(a.custom_mrp) == m1 and flt(a.custom_selling_price) == F.multi_rate and flt(a.custom_flat_discount) == 10, f"{a.custom_mrp} {a.custom_selling_price}")
+		_assert(flt(b.custom_mrp) == m2 and flt(b.custom_selling_price) == flt(m2, 2) and flt(b.custom_flat_discount) == 0, f"{b.custom_mrp} {b.custom_selling_price}")
+		d = opp_doc(F.ready.name, [(F.multi, 2)])
+		d["items"][0]["custom_mrp"] = 1.23
+		doc = as_(F.so1.user, lambda: frappe.get_doc(d).insert())
+		_assert(flt(doc.items[0].custom_mrp) == 0, "an MRP outside the Item's MRPs was kept")
+
+	check("3.2 Multiple MRP: chosen from the Item's MRPs only, priced at that MRP, required at Submit", _multi)
 
 	def _box():
 		if not F.box or F.box <= 1:
@@ -879,6 +902,8 @@ def _form_support():
 		_assert([b[0] for b in billing] == [addr["billing"]] and [s[0] for s in shipping] == [addr["shipping"]], f"{billing} {shipping}")
 		v = as_(F.so1.user, lambda: O.line_values(F.ready.name, F.single, 10))
 		_assert(flt(v["custom_selling_price"]) == flt(F.single_mrp * 0.8, 2) and flt(v["custom_line_amount"]) == flt(10 * v["custom_selling_price"], 2), str(v))
+		v = as_(F.so1.user, lambda: O.line_values(F.ready.name, F.multi, 1))
+		_assert(v["needs_mrp"] == 1 and len(v["mrp_options"]) > 1, str(v))
 		name = submitted(buyer=F.pending.name)
 		fa = as_(F.so1.user, lambda: O.form_actions(name))
 		_assert(fa["convert"] == 1 and fa["convert_blocked_reason"] == M14 and set(fa["actions"]) == {"hold", "lost", "cancel"}, str(fa))

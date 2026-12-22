@@ -1,3 +1,5 @@
+import os
+
 from alpinos.query_compat import IS_V16
 
 app_name = "alpinos"
@@ -30,8 +32,26 @@ if IS_V16:
 # Includes in <head>
 # ------------------
 
+
+def _asset(relative_path):
+	"""A desk asset URL stamped with the file's own modification time.
+
+	nginx serves /assets with max-age=31536000 (a year) and these paths carry no content
+	hash, unlike Frappe bundles, so a browser that loaded one keeps it until the cache is
+	emptied by hand. The stamp changes whenever the file does, which is what makes the
+	browser fetch it again. Read when hooks load, so a deploy picks it up on restart.
+	"""
+	url = "/assets/alpinos/" + relative_path
+	try:
+		stamp = int(os.path.getmtime(os.path.join(os.path.dirname(__file__), "public", relative_path)))
+	except OSError:
+		return url
+	return url + "?v=" + str(stamp)
+
+
 # include js, css files in header of desk.html
-app_include_css = ["/assets/alpinos/css/alpinos_pages.css"]
+# The Goods Inward screens need this file's new rules, so it carries the stamp.
+app_include_css = [_asset("css/alpinos_pages.css")]
 if IS_V16:
 	# Frappe 16's desk stylesheet no longer bundles Font Awesome 4 (Frappe 15's desk.bundle.scss
 	# imported it). alpinos pages draw buttons with `fa fa-*` icons - Pick List split / remove
@@ -65,6 +85,20 @@ app_include_js = [
 	"/assets/alpinos/js/alpinos_desk_links.js",
 	# Changes(HP) #111: page numbers / first / last / go to page on the list pages.
 	"/assets/alpinos/js/alpinos_pager.js",
+	# Desk list views of Purchase Inward / QC / Quarantine open the module's list pages.
+	_asset("js/purchase_list_redirects.js"),
+	# Turns a closed section read-only instead of dimming it; called from the Purchase
+	# Order, Inward and QC screens, which each close different cards at different times.
+	_asset("js/alpinos_readonly.js"),
+	# Digits-only, 10-of-them behaviour for every contact number field; the rule itself is
+	# enforced server-side in alpinos/contact_number.py.
+	_asset("js/alpinos_contact_input.js"),
+	# Keeps a Date control on one side of today: a plan cannot be in the past, an
+	# observation cannot be in the future. Shared by the Purchase Order and Inward screens.
+	_asset("js/alpinos_date_bound.js"),
+	# Breadcrumb helpers the Goods Inward screens call (alpinos_goods_inward_breadcrumb).
+	# A plain file, not a bundle name: it has no imports, so it needs no build.
+	_asset("js/production_desk.bundle.js"),
 	# Company-wise access: the company chip / switcher, the "switch to open" screen and the
 	# company of a new document (alpinos.company_scope).
 	"/assets/alpinos/js/company_switcher.js",
@@ -100,6 +134,8 @@ doctype_js = {
 	],
 	# Offline Sales, Section 3: the Opportunity form (status actions, lock, read-only pricing).
 	"Opportunity": "public/js/opportunity_offline.js",
+	"Purchase Receipt": "public/js/purchase_receipt_grn.js",
+	"Purchase Invoice": "public/js/purchase_invoice_debit_note.js",
 	# HRMS 16 hides the Holiday List field; HR still sets it there (see the file).
 	"Employee": "public/js/employee_holiday_list.js",
 }
@@ -107,6 +143,7 @@ doctype_list_js = {
 	# Offline Sales: a Sales Admin's Quotation list opens on their Secondary POC buyers (Show All).
 	"Quotation": ["public/js/quotation_list_scope.js", "public/js/quotation_list.js"],
 	"Opportunity": ["public/js/opportunity_list_scope.js", "public/js/opportunity_list.js"],
+	"Purchase Order": "public/js/purchase_order_list.js",
 	"Pick List": "public/js/pick_list_list.js",
 	"Item": "public/js/item_list_colors.js",
 }
@@ -143,6 +180,7 @@ doctype_list_js = {
 jinja = {
 	"methods": [
 		"alpinos.utils.get_combined_items",
+		"alpinos.purchase.print_formats.sticker_kind",
 		"alpinos.utils.pack_size",
 		"alpinos.utils.available_stock",
 		"alpinos.utils.sort_locations_by_sku",
@@ -197,6 +235,7 @@ after_migrate = [
 	"alpinos.workspace_links.prune_dead_links",
 	"alpinos.permission_compat.grant_account_select",
 	"alpinos.core_customizations.keep_hand_made_trees",
+	"alpinos.purchase.naming.setup",
 	"alpinos.custom_fields.setup_custom_fields",
 	# Company-wise access: Role / Company / tag fields and the starting role classification.
 	"alpinos.company_scope.setup.setup",
@@ -248,6 +287,7 @@ after_migrate = [
 	"alpinos.data_import_shortcuts.ensure_allow_import",
 	"alpinos.sales_order_custom_fields.setup_sales_order_custom_fields",
 	"alpinos.ecom_sales_order_custom_fields.setup_ecom_sales_order_fields",
+	"alpinos.item_hsn.setup",
 	"alpinos.sales_order_offline_buyer.ensure_customer_title_in_link",
 	"alpinos.post_delivery_custom_fields.setup_post_delivery_fields",
 	"alpinos.forced_close.setup_forced_close_fields",
@@ -272,6 +312,46 @@ after_migrate = [
 	"alpinos.sales_order_print_format_patch.execute",
 	"alpinos.pick_list_print_format.execute",
 	"alpinos.after_submit_sync.ensure_after_submit_fields",
+	# --- Purchase Inward module (BRD "Purchase Inward Part -1") ---------------
+	# Order matters: fields before roles (the DocPerm matrix validates against a
+	# doctype that must already carry its custom fields), roles before warehouses
+	# (which name the excess-override role in Stock Settings).
+	"alpinos.purchase.purchase_order_fields.setup_purchase_order_fields",
+	# Purchase notes 26 Nov 2026 (point 3): vendor-wise instructions on the Supplier.
+	"alpinos.purchase.supplier_terms.setup_supplier_terms_fields",
+	"alpinos.purchase.purchase_order_approval.setup_purchase_order_approval",
+	# After the approval setup: Force Close anchors its section on custom_approval_status
+	# and adds Force Closed to that field's options.
+	"alpinos.purchase.purchase_order_force_close.setup_force_close_fields",
+	# GST on the order. Fields only; the templates and Tax Rules are created by
+	# purchase_gst.create_purchase_gst_masters when an accountant asks for them.
+	"alpinos.purchase.purchase_gst.setup_purchase_gst_fields",
+	# PI-47: line GST fields and the Input GST accounts the order's tax rows post to.
+	"alpinos.purchase.po_gst.setup_po_gst_fields",
+	"alpinos.purchase.po_gst.setup_input_gst_accounts",
+	"alpinos.purchase.purchase_receipt_fields.setup_purchase_receipt_fields",
+	"alpinos.purchase.purchase_invoice_fields.setup_purchase_invoice_fields",
+	"alpinos.purchase.roles.setup_purchase_roles",
+	"alpinos.purchase.warehouses.setup_purchase_warehouses",
+	# Behaviour layer: client scripts, page access and print formats all need the
+	# doctypes and roles above to exist first.
+	"alpinos.purchase.qc_client.create_purchase_qc_client_script",
+	"alpinos.purchase.inward_list_api.setup_inward_list_page_access",
+	"alpinos.purchase.po_list_api.setup_po_list_page_access",
+	"alpinos.purchase.workspace.setup_entry_page_access",
+	"alpinos.purchase.workspace.setup_purchase_workspace",
+	"alpinos.purchase.inward_client.execute",
+	"alpinos.purchase.purchase_order_approval.create_purchase_order_approval_client_script",
+	"alpinos.purchase.qc_list_api.setup_qc_list_page_access",
+	"alpinos.purchase.grn_list_api.setup_grn_list_page_access",
+	"alpinos.purchase.invoice_list_api.setup_invoice_page_access",
+	"alpinos.purchase.quarantine_list_api.setup_quarantine_page_access",
+	"alpinos.purchase.print_formats.execute",
+	# Stock by Item, Batch, MRP and Location: the MRP Batch inventory dimension (its fields
+	# land on every stock document), after every step that adds the fields it sits beside.
+	"alpinos.mrp_batch.setup",
+	# The Item's MRPs tab (sales-side Multiple MRP).
+	"alpinos.item_mrp.setup",
 	# Offline Sales build 1: Sales Officer / Sales Manager rows, settings defaults, Quotation Buyer.
 	"alpinos.offline_sales.setup.execute",
 	# Buyer Order Request acknowledgement PDF (doc Section 2).
@@ -378,6 +458,9 @@ override_whitelisted_methods = {
 	# Tolerate broken/unreachable images so one bad item image doesn't fail the
 	# whole PDF ("PDF generation failed because of broken image links").
 	"frappe.utils.print_format.download_pdf": "alpinos.pdf_tolerant.download_pdf",
+	# No "Invalid wkhtmltopdf version" popup in the print view (Purchase Order etc.): the
+	# installed wkhtmltopdf prints every PDF here; nothing else is to be installed.
+	"frappe.utils.pdf.is_wkhtmltopdf_valid": "alpinos.pdf_tolerant.is_wkhtmltopdf_valid",
 	"erpnext.crm.doctype.opportunity.opportunity.make_quotation": (
 		"alpinos.opportunity_make_quotation.make_quotation"
 	),
@@ -412,7 +495,133 @@ override_doctype_class = {
 # ---------------
 # Hook on document methods and events
 
+# `.FYS.` = short financial year (2026-27 -> 2627) in a naming series (purchase/naming.py).
+naming_series_variables = {"FYS": "alpinos.purchase.naming.parse_fys"}
+
 doc_events = {
+	# BRD 6 "Purchase Invoice & Payment". The status here is derived from what Accounts
+	# recorded in Tally, which is a different fact from ERPNext's ledger status -- so it
+	# lives in its own field and recompute_payment_state is its only writer.
+	"Purchase Invoice": {
+		# Financial-year-wise ID (POR- / INW- / GRN- / PIV- ...).
+		"before_insert": "alpinos.purchase.naming.before_insert",
+		# PI-86 / PI-91: before ERPNext's own validate, whose due-date check would otherwise
+		# answer a future Supplier Invoice Date with "Due Date cannot be before ..." first.
+		"before_validate": "alpinos.purchase.purchase_invoice.before_validate",
+		"validate": [
+			# GST from each line's GST % first: the payable / pending figures the module
+			# derives next are read from the grand total this produces.
+			"alpinos.purchase.po_gst.apply_invoice_gst",
+			"alpinos.purchase.purchase_invoice.validate",
+		],
+		# Links the Purchase Inward and moves it to Payment Pending.
+		"after_insert": ["alpinos.purchase.purchase_invoice.after_insert"],
+		"before_submit": ["alpinos.purchase.purchase_invoice.before_submit"],
+		# BEFORE, not on_: Frappe runs before_update_after_submit from
+		# run_before_save_methods, so the BR-UNF-03 lock and the recomputed pending
+		# amounts are written by the same save -- the same reason Purchase Inward uses it.
+		"before_update_after_submit": [
+			"alpinos.purchase.purchase_invoice.before_update_after_submit"
+		],
+		# AFTER the row is written: rolls a Completed invoice onto its Purchase Inward.
+		"on_update_after_submit": [
+			"alpinos.purchase.purchase_invoice.on_update_after_submit"
+		],
+		"on_cancel": ["alpinos.purchase.purchase_invoice.on_cancel"],
+		"on_trash": ["alpinos.purchase.purchase_invoice.on_trash"],
+	},
+	# A Supplier Payment recorded on a module invoice posts a Payment Entry; cancelling that
+	# entry marks the payment row Cancelled and recomputes what is still owed.
+	"Payment Entry": {
+		"on_cancel": ["alpinos.purchase.purchase_invoice.payment_entry_on_cancel"],
+	},
+	"Purchase Order": {
+		# Financial-year-wise ID (POR- / INW- / GRN- / PIV- ...).
+		"before_insert": "alpinos.purchase.naming.before_insert",
+		"before_validate": [
+			# Changing the supplier on a saved order must not keep the old supplier's
+			# address / contact, or ERPNext's party check rejects the save.
+			"alpinos.purchase.purchase_order_fields.refresh_supplier_party_fields",
+			# Before the controller's own validate(), which computes Grand Total from Rate
+			# and Discount and throws its own (confusing) error first if Discount leaves a
+			# line negative.
+			"alpinos.purchase.purchase_order_fields.validate_rate_and_discount",
+			# PO Type is multi-valued now. before_validate, so the reqd check and every
+			# rule below sees the one canonical shape whatever the caller sent.
+			"alpinos.purchase.purchase_order_fields.normalize_inward_type",
+			# GST rows of the wrong kind (CGST/SGST on an inter-state order, or the reverse)
+			# go before India Compliance's validate sees them; apply_item_gst rebuilds them.
+			"alpinos.purchase.po_gst.drop_mismatched_gst_rows",
+		],
+		"validate": [
+			"alpinos.purchase.purchase_order_fields.normalize_estimated_arrival",
+			"alpinos.purchase.purchase_order_fields.validate_driver_contact_no",
+			"alpinos.purchase.purchase_order_fields.validate_duplicate_items",
+			"alpinos.purchase.purchase_order_fields.validate_no_item_templates",
+			"alpinos.purchase.purchase_order_fields.validate_no_past_dates",
+			# The PO Type is what every inward against the order is raised as.
+			"alpinos.purchase.purchase_order_fields.validate_items_match_po_type",
+			# Before the edit guard: stamping the GSTIN and deriving the tax category is
+			# part of building the order, not an edit of one awaiting approval.
+			"alpinos.purchase.purchase_gst.set_gst_tax_category",
+			# PI-47: GST % from the Item on each line, after the GSTINs above are stamped.
+			"alpinos.purchase.po_gst.fill_line_hsn",
+			"alpinos.purchase.po_gst.apply_item_gst",
+			# VAL-PO-08 / BR-PO-12: an order awaiting approval is locked for editing.
+			"alpinos.purchase.purchase_order_approval.assert_editable",
+		],
+		# before_*, not on_*: Frappe runs these from run_before_save_methods, so the
+		# status, the stamp and the BRD 3.2 audit row are written by the same save.
+		"before_submit": [
+			# BR-PO-04 first: submitting IS approving, so the role gate has to sit here
+			# and not only on the Approve button.
+			"alpinos.purchase.purchase_order_approval.assert_may_approve",
+			# Every item needs a GST % in the Item master (desk Submit / API included).
+			"alpinos.purchase.po_gst.assert_items_have_gst",
+			"alpinos.purchase.purchase_order_approval.stamp_on_submit",
+		],
+		"before_cancel": "alpinos.purchase.purchase_order_approval.stamp_on_cancel",
+	},
+	"Purchase QC": {"before_insert": "alpinos.purchase.naming.before_insert"},
+	"Purchase Quarantine": {"before_insert": "alpinos.purchase.naming.before_insert"},
+	"Purchase Inward": {
+		# Financial-year-wise ID (POR- / INW- / GRN- / PIV- ...).
+		"before_insert": "alpinos.purchase.naming.before_insert",
+		"validate": "alpinos.purchase.inward_api.validate_merge_link",
+		"before_submit": [
+			"alpinos.purchase.roles.assert_can_submit_inward",
+			"alpinos.purchase.inward_api.assert_submit_transition"
+		]
+	},
+	"Purchase Receipt": {
+		# Financial-year-wise ID (POR- / INW- / GRN- / PIV- ...).
+		"before_insert": "alpinos.purchase.naming.before_insert",
+		# A batch-tracked GRN row links the Batch its code names (made when missing), then the
+		# Batch / MRP of each GRN row comes from the batch and MRP on it.
+		"before_validate": [
+			"alpinos.purchase.batches.fill_grn_batches",
+			"alpinos.mrp_batch_hooks.purchase_receipt_before_validate",
+		],
+		"validate": "alpinos.purchase.purchase_receipt_fields.validate_grn_fields",
+		"before_update_after_submit": (
+			"alpinos.purchase.purchase_receipt_fields.validate_grn_status"
+		),
+		"before_submit": [
+			"alpinos.purchase.roles.assert_can_submit_grn",
+			# VAL-GRN-03 / VAL-QC-20: name everything that is missing, in one pass.
+			"alpinos.purchase.purchase_receipt_fields.validate_grn_completeness"
+		],
+		"on_submit": "alpinos.purchase.hooks_glue.purchase_receipt_on_submit",
+		# BRD 5.3: the GRN must be cancellable BEFORE its QC and inward. before_cancel puts
+		# the QC samples back while the ledger is still intact (otherwise the cancel dies
+		# with NegativeStockError on the sample Stock Entry).
+		"before_cancel": "alpinos.purchase.hooks_glue.purchase_receipt_before_cancel",
+		# BR-GRN-07: a cancelled GRN must stop reading "Completed" on the receipt and on
+		# the parent Purchase Inward. Also the only window in which ignore_linked_doctypes
+		# survives (PurchaseReceipt.on_cancel reassigns it) and still precedes frappe's
+		# check_no_back_links_exist.
+		"on_cancel": "alpinos.purchase.hooks_glue.purchase_receipt_on_cancel"
+	},
 	"Job Requisition": {
 		"before_insert": "alpinos.job_requisition_automation.set_requested_by",
 		"validate": [
@@ -518,11 +727,15 @@ doc_events = {
 		"before_insert": "alpinos.stock_entry_hooks.set_entry_by",
 		"before_validate": [
 			"alpinos.stock_entry_hooks.apply_batch_codes",
+			# Batch / MRP: a receipt makes its lot, an issue or transfer takes lots by itself.
+			"alpinos.mrp_batch_hooks.stock_entry_before_validate",
 		],
 	},
 	"Pick List": {
 		"before_validate": [
 			"alpinos.pick_list_hooks.before_validate_pick_list",
+			# Batch / MRP for every row, the Sales Order line's MRP first.
+			"alpinos.mrp_batch_hooks.pick_list_before_validate",
 		],
 		"before_update_after_submit": "alpinos.pick_list_hooks.before_update_after_submit_pick_list",
 		"validate": [
@@ -531,6 +744,7 @@ doc_events = {
 			"alpinos.qty_flow.pick_list_qty_remarks",
 			"alpinos.partial_dispatch.validate_pick_list_partial",
 			"alpinos.partial_po_ref.keep_part_invoice_no",
+			"alpinos.mrp_batch_hooks.pick_list_validate",
 			# Changes(HP) #108: no Pick List for an Only Invoice order
 			"alpinos.only_invoice.pick_list_validate",
 		],
@@ -567,6 +781,7 @@ doc_events = {
 	"Delivery Note": {
 		"before_validate": [
 			"alpinos.delivery_note_hooks.strip_non_batch_item_batches",
+			"alpinos.mrp_batch_hooks.delivery_note_before_validate",
 		],
 		"validate": [
 			# Changes(HP) #108: no Delivery Note for an Only Invoice order
@@ -605,13 +820,28 @@ doc_events = {
 	"Batch": {
 		"before_validate": "alpinos.batch_hooks.compute_expiry_from_shelf_life",
 	},
+	# Stock with no Batch / MRP may leave only from the stock that has none (alpinos.mrp_batch).
+	"Stock Ledger Entry": {
+		"validate": "alpinos.mrp_batch.validate_outward_sle",
+		# Stock received with a new MRP adds it to the Item's MRP table (alpinos.item_mrp).
+		"on_submit": "alpinos.item_mrp.stock_ledger_on_submit",
+	},
 	"Item": {
 		"before_insert": "alpinos.item_sequence.reorder_on_insert",
-		"before_save": "alpinos.item_sequence.reorder_on_save",
+		"before_save": [
+			"alpinos.item_sequence.reorder_on_save",
+			"alpinos.item_hsn.restore",
+		],
 		"validate": [
 			"alpinos.product_bundle_sync.force_bundle_non_stock",
+			"alpinos.item_mrp.item_validate",
+			# PI-92: a template (Has Variant) needs no HSN/SAC; before India Compliance's check
+			"alpinos.item_hsn.before_ic",
 		],
-		"on_update": "alpinos.product_bundle_sync.sync_item_product_bundle",
+		"on_update": [
+			"alpinos.product_bundle_sync.sync_item_product_bundle",
+			"alpinos.item_hsn.sync_done",
+		],
 	},
 	"File": {
 		"after_insert": "alpinos.product_sale_files.make_product_sale_file_public",
@@ -646,6 +876,8 @@ doc_events = {
 			"alpinos.offline_sales.so_handoff.sales_order_validate",
 			"alpinos.sales_order_api.validate_so_row_quantities",
 			"alpinos.sales_order_api.validate_sales_order_pricing",
+			# Multiple MRP: one MRP per SKU, and the MRP from the Item's MRP table on submit / import.
+			"alpinos.sales_mrp.validate_sales_order_mrps",
 			"alpinos.sales_order_api.validate_so_freebies_and_box_multiples",
 			"alpinos.ecom_sales_order_api.validate_ecom_sales_order",
 			"alpinos.dispatch_date_utils.validate_dispatch_date_on_save",
@@ -656,7 +888,7 @@ doc_events = {
 		"on_submit": [
 			"alpinos.workflow_engine.sales_order_on_submit",
 			"alpinos.sales_order_trail.record_submission",
-			"alpinos.sales_order_offline_buyer.update_buyer_catalog_on_submit",
+			"alpinos.sales_mrp.update_buyer_catalog_on_submit",
 			# doc Section 6 8.3: Last Order Date + Linked Sales Order on the synced catalogue rows
 			"alpinos.offline_sales.so_handoff.stamp_catalog_on_submit",
 			# doc Section 7: "Fulfillment Handoff" in the order's trail
@@ -767,6 +999,8 @@ scheduler_events = {
 		"alpinos.approval_access.sync_reporting_manager_roles",
 		"alpinos.workflow_engine.refresh_todays_dispatch",
 		"alpinos.so_notifications.run_daily_so_notifications",
+		# Quarantine documents remind the Store / QC teams on their own interval.
+		"alpinos.purchase.quarantine.send_quarantine_reminders",
 		# Company-wise access: undo ERPNext's Company User Permission drift.
 		"alpinos.company_scope.sync.reconcile_all",
 		# Order Fulfilment Report: background Club Download ZIPs are removed after 2 days.
@@ -774,7 +1008,8 @@ scheduler_events = {
 	],
 	"cron": {
 		"*/5 * * * *": [
-			"alpinos.essl_sync.sync_essl_logs"
+			"alpinos.essl_sync.sync_essl_logs",
+			"alpinos.purchase.notifications.run_qc_sla_escalation"
 		],
 		"*/30 * * * *": [
 			"alpinos.attendance_scheduler.process_auto_attendance_periodic"
@@ -859,12 +1094,15 @@ on_session_creation = [
 # Monkey-patch OAuth server on every request to extend token expiry for Raven mobile app
 before_request = [
 	"alpinos.overrides.oauth_override.patch_oauth_server",
+	# Batch No. on the standard Stock Ledger report's ordinary rows (read-only wrapper).
+	"alpinos.stock_ledger_batch.patch",
 	# Company-wise access: reports refuse other companies and drop their rows; a form opens
 	# read-only in a company where the user only reads.
 	"alpinos.company_scope.reports.patch",
 	"alpinos.company_scope.permissions.patch_docinfo",
 ]
-before_job = ["alpinos.company_scope.reports.patch"]
+# A large Stock Ledger runs as a prepared report in a background worker.
+before_job = ["alpinos.stock_ledger_batch.patch", "alpinos.company_scope.reports.patch"]
 # after_request = ["alpinos.utils.after_request"]
 
 # Job Events

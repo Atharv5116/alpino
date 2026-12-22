@@ -18,7 +18,7 @@ Payment Status, SO Eligibility and Force Complete are separate values (quotation
 never change the Quotation Status (S5-R72).
 
 Commercial values are priced exactly as the Sales Order prices them (sales_order_api: the
-Selling Price is GST inclusive, the Buyer Catalog price, Round Off Per Unit,
+Selling Price is GST inclusive, the Buyer Catalog price at the line's MRP, Round Off Per Unit,
 GST-exclusive buyers, the tax template of the billing state, Cash Discount on the Grand Total).
 A Sales Officer may add / remove SKUs and change quantities; Selling Price, the three discounts
 and Cash Discount are the Sales Manager's or Sales Admin's (S5-R28, A-35).
@@ -254,6 +254,7 @@ def price(doc, before=None):
 	Selling Price; Offer and Additional 0) unless a Sales Manager / Sales Admin sent their own
 	Selling Price. A Sales Officer's rows always take the catalogue's, and on an existing row the
 	restricted values cannot change (S5-R28)."""
+	from alpinos import item_mrp as IM
 	from alpinos.offline_sales.opportunity import box_count, line_pricing
 	from alpinos.sales_order_api import get_box_rounding_mode
 
@@ -265,13 +266,14 @@ def price(doc, before=None):
 		if not row.get("item_code"):
 			continue
 		old = old_rows.get(row.get("name"))
-		fresh = not old or old.item_code != row.item_code or not _same(old.get("custom_mrp"), row.get("custom_mrp"))
+		fresh = not old or old.item_code != row.item_code or IM.q(old.get("custom_mrp")) != IM.q(row.get("custom_mrp"))
 		if officer and not fresh:
 			for field, _label in RESTRICTED_ITEM_FIELDS:
 				if not _same(row.get(field), old.get(field)):
 					frappe.throw(_(M_SO_PRICE), frappe.PermissionError, title=_("Not Permitted"))
-		p = line_pricing(customer, row.item_code)
-		if fresh or not flt(row.get("custom_mrp")):
+		info = IM.applicable(row.item_code)
+		p = line_pricing(customer, row.item_code, row.get("custom_mrp"))
+		if info.tracked or fresh or not flt(row.get("custom_mrp")):
 			row.custom_mrp = p.mrp
 		if fresh and (officer or _blank(row.get("custom_selling_price"))):
 			row.custom_flat_discount = p.flat
@@ -346,8 +348,8 @@ def engine(doc, customer):
 
 
 @frappe.whitelist()
-def line_values(party_name, item_code, qty=0, site_name=None, quotation_to="Buyer Master", order_type=None):
-	"""For the form, right after an SKU or Quantity is entered: the catalogue values the
+def line_values(party_name, item_code, qty=0, mrp=None, site_name=None, quotation_to="Buyer Master", order_type=None):
+	"""For the form, right after an SKU, Quantity or MRP is entered: the catalogue values the
 	server will price the row with."""
 	# company-scope: n/a (pricing of one SKU for one Buyer; get_offline_buyer_item_rate follows the company)
 	from alpinos.offline_sales.opportunity import box_count, line_pricing
@@ -357,7 +359,7 @@ def line_values(party_name, item_code, qty=0, site_name=None, quotation_to="Buye
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	doc = frappe._dict(quotation_to=quotation_to, party_name=party_name)
 	customer = customer_of(doc) if party_name else None
-	p = line_pricing(customer, item_code)
+	p = line_pricing(customer, item_code, mrp)
 	selling_price = flt(p.selling_price, 2)
 	if _buyer_rounds_per_unit(customer) and selling_price:
 		selling_price = round(selling_price)
@@ -370,6 +372,8 @@ def line_values(party_name, item_code, qty=0, site_name=None, quotation_to="Buye
 		"custom_additional_discount": 0,
 		"custom_boxes": box_count(qty, item_code, mode),
 		"custom_item_tax_percent": _item_gst(item_code),
+		"mrp_options": p.mrp_options,
+		"needs_mrp": p.needs_mrp,
 	}
 
 
@@ -749,6 +753,7 @@ def start_negotiation(name):
 def finalize_errors(doc):
 	"""What Finalize Quotation needs (7, S5-R153): the header, every row, the Payment Term and
 	its configuration, a buyer that may still trade (A-30)."""
+	from alpinos import item_mrp as IM
 	from alpinos.offline_sales.quotation_payments import schedule_errors
 	from alpinos.sales_order_offline_buyer import get_customer_family_sites
 
@@ -776,7 +781,10 @@ def finalize_errors(doc):
 			continue
 		if flt(row.get("qty")) <= 0:
 			errors.append(_(M_ZERO_QTY).format(row.item_code))
-		if flt(row.get("custom_mrp")) <= 0:
+		mrp_error = IM.line_mrp_error(row.item_code, row.get("custom_mrp"))
+		if mrp_error:
+			errors.append(_("Order Items row {0}: {1}").format(row.idx, mrp_error))
+		elif flt(row.get("custom_mrp")) <= 0:
 			errors.append(_("Order Items row {0}: MRP is missing for SKU {1}.").format(row.idx, row.item_code))
 	for table, label in ITEM_TABLES[1:]:
 		if table == "custom_additional_units_damage_items" and not cint(doc.get("custom_additional_units_damage")):

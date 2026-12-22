@@ -100,7 +100,7 @@ def page_doc(buyer, rows, freebies=(), scheme=(), damage=(), **kw):
 		doc[table].append(row)
 
 	for code, qty in rows:
-		v = QP.entry_line(buyer, code, qty, b.site_name, b.customer_type)
+		v = QP.entry_line(buyer, code, qty, None, b.site_name, b.customer_type)
 		line = flt(v["custom_selling_price"])
 		child("items", "Quotation Item", {
 			"item_code": code, "item_name": v["item_name"], "qty": v["qty"], "custom_mrp": v["custom_mrp"],
@@ -147,9 +147,9 @@ def _run():
 	def _entry_line():
 		_assert(F.box > 1, f"fixture SKU {F.single} has no Box UOM")
 		entered = F.box + 1
-		v = as_(F.so1.user, lambda: QP.entry_line(F.ready.name, F.single, entered, F.ready.site_name, F.ready.customer_type))
+		v = as_(F.so1.user, lambda: QP.entry_line(F.ready.name, F.single, entered, None, F.ready.site_name, F.ready.customer_type))
 		_assert(v["box_mode"] == "up" and flt(v["qty"]) == 2 * F.box, f"{v['box_mode']} {v['qty']} for {entered} (box {F.box})")
-		base = as_(F.so1.user, lambda: Q.line_values(F.ready.name, F.single, 0, F.ready.site_name, "Buyer Master", F.ready.customer_type))
+		base = as_(F.so1.user, lambda: Q.line_values(F.ready.name, F.single, 0, None, F.ready.site_name, "Buyer Master", F.ready.customer_type))
 		for f in ("custom_mrp", "custom_flat_discount", "custom_selling_price", "custom_item_tax_percent"):
 			_assert(flt(v[f]) == flt(base[f]), f"{f}: page {v[f]} vs form {base[f]}")
 		_assert(v["item_name"], "SKU Name not fetched")
@@ -159,7 +159,7 @@ def _run():
 	def _exclusion():
 		frappe.db.set_value("Buyer Master", F.ready.name, "box_conversion_exclusion", 1, update_modified=False)
 		try:
-			v = QP.entry_line(F.ready.name, F.single, F.box + 1, F.ready.site_name, F.ready.customer_type)
+			v = QP.entry_line(F.ready.name, F.single, F.box + 1, None, F.ready.site_name, F.ready.customer_type)
 		finally:
 			frappe.db.set_value("Buyer Master", F.ready.name, "box_conversion_exclusion", 0, update_modified=False)
 		_assert(v["box_mode"] == "exclude" and flt(v["qty"]) == F.box + 1, f"{v['box_mode']} {v['qty']}")
@@ -167,11 +167,9 @@ def _run():
 	check("Box Conversion Exclusion on the Buyer Master: the quantity stays as entered", _exclusion)
 
 	def _same_as_form():
-		from alpinos.sales_order_api import get_box_conversion_factor
-
 		qty = 2 * F.box
-		qty2 = flt(get_box_conversion_factor(F.second, strict=1)) or 3  # whole boxes: the page rounds, the form does not
-		pdoc = page_doc(F.ready.name, [(F.single, qty), (F.second, qty2)], custom_cash_discount=0)
+		pdoc = page_doc(F.ready.name, [(F.single, qty), (F.multi, 3)], custom_cash_discount=0)
+		pdoc["items"][1]["custom_mrp"] = F.multi_mrps[0]
 		live = as_(F.so1.user, lambda: Q.preview_totals(json.dumps(pdoc, default=str)))
 		name = save_as(F.so1.user, pdoc)
 		saved = frappe.get_doc("Quotation", name)
@@ -183,7 +181,7 @@ def _run():
 			"shipping_address_name": pdoc["shipping_address_name"], "ignore_pricing_rule": 1, "custom_payment_term": "Advance",
 		})
 		form.append("items", {"item_code": F.single, "qty": qty})
-		form.append("items", {"item_code": F.second, "qty": qty2})
+		form.append("items", {"item_code": F.multi, "qty": 3, "custom_mrp": F.multi_mrps[0]})
 		as_(F.so1.user, lambda: form.insert())
 		for a, b in zip(saved.items, form.items):
 			for f in ("custom_mrp", "custom_flat_discount", "custom_selling_price", "custom_amount_incl_gst", "amount"):
