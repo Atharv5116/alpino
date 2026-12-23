@@ -827,6 +827,16 @@ def _recompute_so_status(so):
 	if cur == SO_COMPLETED and not frappe.db.exists("Delivery Note", {"custom_sales_order_id": so}):
 		return SO_COMPLETED
 
+	# Changes(HP) #108: an Only Invoice order never has a Pick List or Delivery Note, so nothing
+	# below derives its status, and every migrate sent it to Warehouse Approval Pending or
+	# Today's Dispatch (SOR-2627-09345, cancelled and made again on 23 Dec).
+	from alpinos.only_invoice import FIELD as ONLY_INVOICE_FIELD, STATUS as ONLY_INVOICE
+
+	if frappe.db.has_column("Sales Order", ONLY_INVOICE_FIELD) and frappe.db.get_value(
+		"Sales Order", so, ONLY_INVOICE_FIELD
+	):
+		return ONLY_INVOICE
+
 	from alpinos import partial_dispatch as pd
 	partial = pd.is_partial_order(so)
 
