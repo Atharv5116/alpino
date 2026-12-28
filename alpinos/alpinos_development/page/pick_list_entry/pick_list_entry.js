@@ -184,6 +184,10 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 	}
 
 	page.load_data = function() {
+		// removals kept on the page belong to the table drawn before; every load draws the table
+		// again from the server, and a saved Pick List already holds its removed rows (a stale
+		// list showed them twice as "Pending save" after the first submit)
+		page._pending_removals = [];
 		if (page.pick_list_name === 'New Pick List') {
 			// route_options is wiped on reload — fall back to a sessionStorage cache keyed by the page route
 			let so_name = (frappe.route_options && frappe.route_options.so_name) || null;
@@ -973,7 +977,9 @@ frappe.pages['pick_list_entry'].on_page_load = function(wrapper) {
 			let tr = $(this).closest('tr');
 			let row_name = tr.attr('data-name');
 			let item_code = tr.find('[data-item-code]').attr('data-item-code');
-			let item_name_cell = tr.find('td').eq(2).text();
+			// the third cell is SKU NO, not the item name
+			const loc = (data.locations || []).find((l) => l.name === row_name);
+			let item_name_cell = (loc && loc.item_name) || '';
 			frappe.prompt(
 				[{ fieldname: 'reason', fieldtype: 'Small Text', label: 'Reason for Removal', reqd: 1 }],
 				(values) => {

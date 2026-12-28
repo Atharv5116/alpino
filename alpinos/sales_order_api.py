@@ -2671,6 +2671,8 @@ def get_pick_list_mapping_data(sales_order, remaining_only=0):
 			"sales_order_item": sales_order_item or item_row.name,
 			"product_bundle_item": product_bundle_item or "",
 			"item_code": item_row.item_code,
+			# shown in Removed Items when a row is taken off a new Pick List
+			"item_name": item_row.item_name,
 			"custom_ordered_qty": item_row.qty,
 			"qty": item_row.qty,
 			"custom_box": box,

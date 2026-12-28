@@ -531,7 +531,9 @@ def _build_pick_list_from_mapping(so_name, header, items, removed_rows=None, rem
 			continue
 		pick_list.append("custom_removed_items", {
 			"item_code": removed.get("item_code"),
-			"item_name": removed.get("item_name"),
+			# the Item's own name: the page used to send the SKU No. cell here
+			"item_name": frappe.get_cached_value("Item", removed.get("item_code"), "item_name")
+			or removed.get("item_name"),
 			"removed_qty": float(removed.get("removed_qty") or 0),
 			"removed_box": float(removed.get("removed_box") or 0),
 			"batch_no": removed.get("batch_no") or None,
