@@ -95,6 +95,13 @@ var DeliveryNoteListPage = class {
 			allow_multiple: false,
 			restrictions: { allowed_file_types: ['.xlsx', '.xls'] },
 			on_success: (file_doc) => {
+				// A big sheet runs as a background job: its result comes back as this event
+				// (and a bell notification), so the request no longer hits the 120 s limit.
+				frappe.realtime.off('lr_upload_done');
+				frappe.realtime.on('lr_upload_done', (m) => {
+					me._show_lr_result(m || {});
+					me.load_list();
+				});
 				frappe.dom.freeze(__('Updating LR numbers & submitting...'));
 				frappe.call({
 					method: 'alpinos.alpinos_development.page.delivery_note_entry.delivery_note_entry.upload_lr_excel',
@@ -102,7 +109,12 @@ var DeliveryNoteListPage = class {
 					always: () => frappe.dom.unfreeze(),
 					callback: (r) => {
 						if (r.exc || !r.message) return;
-						me._show_lr_result(r.message);
+						const m = r.message;
+						if (m.mode === 'queued' || m.mode === 'running') {
+							frappe.msgprint({ title: __('LR Update'), message: frappe.utils.escape_html(m.message || ''), indicator: 'blue' });
+							return;
+						}
+						me._show_lr_result(m);
 						me.load_list();
 					},
 				});

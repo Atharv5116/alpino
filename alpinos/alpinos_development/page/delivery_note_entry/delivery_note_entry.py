@@ -657,15 +657,87 @@ def _lr_upload_columns(header_row):
 	return columns
 
 
+# Rows a request still submits itself. Each Delivery Note submit takes seconds, so a morning
+# sheet of 50-75 notes ran past the 120 s web limit: the request was cut after about 10 notes and
+# the same sheet had to be uploaded 7-8 times (live, Dec 2026). Above this the upload runs as a
+# background job and the result comes back as a popup on the page and a bell notification.
+LR_SYNC_LIMIT = 5
+LR_EVENT = "lr_upload_done"
+
+
+def _lr_job_id():
+	return "lr_upload::" + frappe.session.user
+
+
 @frappe.whitelist()
 def upload_lr_excel(file_url):
 	"""Read a filled LR Excel, set Dispatch Date / LR No. on the matching draft DN by Sales
-	Order ID, then submit it. Returns a summary and per-row failures.
+	Order ID, then submit it. Returns a summary and per-row failures, or, for more than
+	LR_SYNC_LIMIT rows, {"mode": "queued"} and the result arrives later (LR_EVENT + bell).
 
 	Only the two editable columns are read back: what the sheet says in the system's own
 	columns is ignored, so an edit there changes nothing.
 	"""
 	_require_lr_roles()
+	rows = _lr_sheet_rows(file_url)
+	if len(rows) <= LR_SYNC_LIMIT:
+		return _apply_lr_rows(rows)
+
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	if is_job_enqueued(_lr_job_id()):
+		return {
+			"mode": "running",
+			"message": frappe._("Your previous LR upload is still running. Please wait for its result before uploading again."),
+		}
+	frappe.enqueue(
+		"alpinos.alpinos_development.page.delivery_note_entry.delivery_note_entry.run_lr_upload",
+		queue="long",
+		timeout=3600,
+		job_id=_lr_job_id(),
+		deduplicate=True,
+		file_url=file_url,
+	)
+	return {
+		"mode": "queued",
+		"count": len(rows),
+		"message": frappe._(
+			"{0} rows are being updated in the background. You can keep working: the result will show here when it is done, and in your notifications."
+		).format(len(rows)),
+	}
+
+
+def run_lr_upload(file_url):
+	"""The background job (runs as the user who uploaded, so the same company checks apply)."""
+	user = frappe.session.user
+	try:
+		_require_lr_roles()
+		result = _apply_lr_rows(_lr_sheet_rows(file_url))
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error(title="LR Excel upload failed")
+		result = {
+			"updated": 0,
+			"failed": [],
+			"message": frappe._("The LR Excel upload stopped with an error. Notes already submitted stay submitted; please upload the sheet again for the rest."),
+		}
+	frappe.publish_realtime(LR_EVENT, result, user=user)
+	try:
+		frappe.get_doc({
+			"doctype": "Notification Log",
+			"for_user": user,
+			"from_user": user,
+			"type": "Alert",
+			"subject": frappe._("LR upload: {0}").format(result.get("message") or ""),
+		}).insert(ignore_permissions=True)
+		frappe.db.commit()
+	except Exception:
+		frappe.log_error(title="LR Excel upload: notification failed")
+	return result
+
+
+def _lr_sheet_rows(file_url):
+	"""[(sheet row, Sales Order ID, LR No., Dispatch Date cell)] for every row with an SO ID."""
 	import io
 
 	try:
@@ -687,18 +759,25 @@ def upload_lr_excel(file_url):
 			return None
 		return row[idx]
 
-	updated, failed = 0, []
+	rows = []
 	for idx, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
 		so_value = _cell(r, columns["sales_order"])
 		so_id = str(so_value).strip() if so_value is not None else ""
-		lr_value = _cell(r, columns["lr_no"])
-		lr = str(lr_value).strip() if lr_value is not None else ""
 		if not so_id:
 			continue
+		lr_value = _cell(r, columns["lr_no"])
+		lr = str(lr_value).strip() if lr_value is not None else ""
+		rows.append((idx, so_id, lr, _cell(r, columns["dispatch_date"])))
+	return rows
+
+
+def _apply_lr_rows(rows):
+	"""Set LR No. / Dispatch Date on each row's draft Delivery Note and submit it, one commit each."""
+	updated, failed = 0, []
+	for idx, so_id, lr, dispatch_value in rows:
 		if not lr:
 			failed.append({"row": idx, "sales_order": so_id, "reason": "LR No. is blank"})
 			continue
-		dispatch_value = _cell(r, columns["dispatch_date"])
 		try:
 			dispatch_date = _lr_upload_date(dispatch_value)
 		except ValueError:
