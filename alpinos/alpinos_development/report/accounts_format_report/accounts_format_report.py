@@ -1137,17 +1137,21 @@ def _get_data(filters):
 					ordered_qty=ordered,
 				)
 
-			# Marketing freebies / scheme / additional-unit (damage) items: selling rate 0,
-			# qty taken straight from the Sales Order.
-			for r in (so.get("custom_marketing_freebies") or []):
-				if r.get("item_code"):
-					emit(r.item_code, r.get("qty"), 0, 0, 0, 0, 0, 0, is_priced=False, from_picklist=True, source_table="Marketing Freebies", ordered_qty=r.get("qty"))
-			for r in (so.get("custom_scheme_item_table") or []):
-				if r.get("item_code"):
-					emit(r.item_code, r.get("qty"), 0, 0, 0, 0, 0, 0, is_priced=False, from_picklist=True, source_table="Scheme Table", ordered_qty=r.get("qty"))
-			for r in (so.get("custom_additional_units_damage_items") or []):
-				if r.get("item_code"):
-					emit(r.item_code, r.get("qty"), 0, 0, 0, 0, 0, 0, is_priced=False, from_picklist=True, source_table="Additional Units", ordered_qty=r.get("qty"))
+			# Marketing freebies / scheme / additional-unit (damage) items: selling rate 0.
+			# One row per item per table: the Pick List figure is per (item, table), so an item
+			# entered twice in the same table must not report that figure twice
+			# (SOR-2627-08040: WB-CC-40 twice in the Scheme Table, 10 + 10, showed 20 + 20).
+			for _field, _src in (
+				("custom_marketing_freebies", "Marketing Freebies"),
+				("custom_scheme_item_table", "Scheme Table"),
+				("custom_additional_units_damage_items", "Additional Units"),
+			):
+				_free_qty = {}
+				for r in (so.get(_field) or []):
+					if r.get("item_code"):
+						_free_qty[r.item_code] = flt(_free_qty.get(r.item_code)) + flt(r.get("qty"))
+				for _ic, _q in _free_qty.items():
+					emit(_ic, _q, 0, 0, 0, 0, 0, 0, is_priced=False, from_picklist=True, source_table=_src, ordered_qty=_q)
 
 	if _invoice_q:
 		needle = _invoice_q.lower()
