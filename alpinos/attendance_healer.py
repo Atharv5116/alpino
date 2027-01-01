@@ -157,12 +157,46 @@ def heal_on_checkin(doc, method=None):
 	if not att_name:
 		return
 	try:
+		if _heal_request_day(att_name, doc):
+			return
 		recompute_attendance(att_name, apply=True, fallback_shift=doc.get("shift"))
 	except Exception:
 		frappe.log_error(
 			title="Alpinos: attendance heal-on-checkin failed",
 			message=frappe.get_traceback(),
 		)
+
+
+def _heal_request_day(att_name, checkin):
+	"""True when the day belongs to an Attendance Request, so the plain recompute stays out.
+
+	A punch-edit request approved after the day was marked sets only the side it ticked. A
+	punch that lands after that (the device re-sending the real exit the edit had moved) was
+	then never counted: the day stayed Absent while My Workday, which reads the punches,
+	showed the new times. The request's own marking runs again for the day, with the side
+	it did not tick following the punches. On Duty, Work From Home and a half day on that
+	date state the day themselves, so a punch leaves them as they are.
+	"""
+	req_name = frappe.db.get_value("Attendance", att_name, "attendance_request")
+	if not req_name:
+		return False
+	req = frappe.get_doc("Attendance Request", req_name)
+	day = getdate(checkin.time)
+	if (
+		req.docstatus != 1
+		or req.reason in ("On Duty", "Work From Home")
+		or (req.half_day and req.half_day_date and getdate(req.half_day_date) == day)
+		or not hasattr(req, "create_or_update_attendance")
+	):
+		return True
+	req.flags.untouched_from_punches = True
+	mute = frappe.flags.mute_messages
+	frappe.flags.mute_messages = True
+	try:
+		req.create_or_update_attendance(str(day))
+	finally:
+		frappe.flags.mute_messages = mute
+	return True
 
 
 # ---------------------------------------------------------------------------

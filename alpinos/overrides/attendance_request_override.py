@@ -610,16 +610,19 @@ class CustomAttendanceRequest(HRMSAttendanceRequest):
 		# loudest on a day carrying several punches, where the recomputation and the stored
 		# time disagree. On Duty is exempt: it states the whole day from the shift, so both
 		# sides are its to set.
+		# When a punch lands after approval (attendance_healer), the side the request did not
+		# tick takes the punches instead, or the new punch could never reach the day.
+		follow = bool(self.flags.get("untouched_from_punches"))
 		if self.reason != "On Duty" and doc:
 			row = self._detail_for(date)
 			if row:
 				if cint(row.get("edit_check_in")) and row.get("check_in"):
 					in_time = self._time_on_date(date, row.check_in) or in_time
-				elif doc.get("in_time"):
+				elif doc.get("in_time") and not follow:
 					in_time = doc.get("in_time")
 				if cint(row.get("edit_check_out")) and row.get("check_out"):
 					out_time = self._time_on_date(date, row.check_out) or out_time
-				elif doc.get("out_time"):
+				elif doc.get("out_time") and not follow:
 					out_time = doc.get("out_time")
 				if in_time and out_time:
 					working_hours = round(
