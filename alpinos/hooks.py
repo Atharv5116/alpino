@@ -71,7 +71,7 @@ app_include_js = [
 	# Changes(HP) #51: the SI button of the Sales Order lists lists every part's invoice.
 	"/assets/alpinos/js/order_invoices.js",
 	# Changes(HP) #106: the Order Fulfilment Report's Accounts View.
-	"/assets/alpinos/js/ofr_accounts_view.js",
+	_asset("js/ofr_accounts_view.js"),
 	# SO / PL / DN Change & Cancellation Requests: banner, Raise Request, Change Logs, Accounts view
 	_asset("js/order_requests.js"),
 	_asset("js/order_requests_accounts.js"),
