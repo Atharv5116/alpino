@@ -49,8 +49,8 @@ var SalesOrderEntryView = class {
 			this.setup_officer_toolbar();
 			return;
 		}
-		this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
-		this.page.add_menu_item(__('Download PDF'), () => this.download_default_print_pdf());
+		this.menu_print = this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
+		this.menu_download_pdf = this.page.add_menu_item(__('Download PDF'), () => this.download_default_print_pdf());
 		// E-com orders -> e-com list
 		const goToList = () => frappe.set_route(
 			this._channel === 'E-com' ? 'ecom-sales-order-entry-list' : 'sales-order-entry-list'
@@ -62,7 +62,7 @@ var SalesOrderEntryView = class {
 			this.page.add_menu_item(__('Resync Invoice PDF'), () => this.resync_invoice_pdf());
 		}
 		this.page.add_inner_button(__('Sales Order List'), goToList);
-		this.page.add_inner_button(__('Download PDF'), () => this.download_default_print_pdf(), __('PDF'));
+		this.btn_download_pdf = this.page.add_inner_button(__('Download PDF'), () => this.download_default_print_pdf(), __('PDF'));
 		// fetches the customer PO PDF (named by 'PO No for PDF') from the folder in Alpino General Settings
 		this.page.add_inner_button(__('Fetch PO PDF'), () => {
 			const me = this;
@@ -163,8 +163,8 @@ var SalesOrderEntryView = class {
 		const goToList = () => frappe.set_route(
 			this._channel === 'E-com' ? 'ecom-sales-order-entry-list' : 'sales-order-entry-list'
 		);
-		this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
-		this.page.add_inner_button(__('Download Sales Order'), () => this.download_default_print_pdf());
+		this.menu_print = this.page.add_menu_item(__('Print'), () => this.open_default_print_preview());
+		this.btn_download_pdf = this.page.add_inner_button(__('Download Sales Order'), () => this.download_default_print_pdf());
 		this.btn_edit_so = this.page.add_inner_button(__('Edit'), () => {
 			frappe.route_options = { edit_so: this._so_name };
 			frappe.set_route('sales-order-entry');
@@ -318,6 +318,8 @@ var SalesOrderEntryView = class {
 				if (isWarehouse && docstatus === 1 && _rejectable) me.btn_reject_so.show();
 				else me.btn_reject_so.hide();
 			}
+			// Change & Cancellation Requests: the request context may have arrived first
+			if (me._request_ctx_name === me._so_name) me._apply_request_lock(me._request_ctx);
 
 			if (status === 'Draft' && isSales) {
 				// Sections 7 and 11 of the 03-10-2026 changes: a Sales Officer builds the
@@ -722,8 +724,112 @@ var SalesOrderEntryView = class {
 				this._channel = r.message.channel || '';
 				this.render(r.message);
 				alpDimPlaceholderCells(this.wrapper && this.wrapper[0]);
+				this._mount_order_requests(name);
 			},
 		});
+	}
+
+	/** Change & Cancellation Requests: lock message, open requests, Raise Request, Change Logs. */
+	_mount_order_requests(name) {
+		if (!(window.alpinos && alpinos.order_requests && alpinos.order_requests.mount)) return;
+		if (this._request_ctx_name !== name) this._request_ctx = null;
+		alpinos.order_requests.mount(this.page, 'Sales Order', name, {
+			$container: this.wrapper,
+			reload: () => this.load_order(name, { silent: true }),
+			on_context: (ctx) => {
+				this._request_ctx = ctx;
+				this._request_ctx_name = name;
+				this._apply_request_lock(ctx);
+			},
+			change_mode: this._change_mode(name),
+			// spec 9.4: Sales Order PDF and Print (the customer's PO PDF stays available)
+			download_buttons: () => [
+				this.btn_download_pdf,
+				this.menu_print,
+				this.menu_download_pdf,
+				alpinos.order_requests.menu_links(this.page, [`${__('PDF')} > ${__('Download PDF')}`, __('Download Sales Order')]),
+			],
+		});
+	}
+
+	/** Change Request mode (spec 4.2, 4.3): Shipping Address, Customer's Purchase Order, Cash
+	 * Discount % and, per order item, Flat Discount %, Selling Price, Additional Discount % and
+	 * Offer Discount % become inputs. Everything else of the view stays as it is; the calculated
+	 * values come from the server's preview. */
+	_change_mode(name) {
+		const NSo = alpinos.order_requests;
+		return {
+			note: () => __('Change either Flat Discount % or Selling Price on a row; the other one is recalculated.'),
+			enter: () => NSo.load_doc('Sales Order', name).then((doc) => this._cr_enter(name, doc)),
+			collect: () => {
+				const c = NSo.cr_collect(this.wrapper);
+				const items = Object.keys(c.rows).map((row) => Object.assign({ name: row }, c.rows[row]));
+				return { header: c.header, items };
+			},
+			leave: () => this.load_order(name, { silent: true }),
+		};
+	}
+
+	_cr_enter(name, doc) {
+		const NSo = alpinos.order_requests;
+		const w = this.wrapper;
+		if (this._so_name !== name) {
+			return Promise.reject({ message: __('Open the Sales Order again and retry.') });
+		}
+		// the view's rows are the order's items in the same order
+		const items = doc.items || [];
+		const $rows = w.find('.v-items tbody tr[data-idx]');
+		const same_rows = $rows.length === items.length
+			&& $rows.toArray().every((tr, i) => String($(tr).attr('data-item') || '') === String(items[i].item_code || ''));
+		if (!same_rows) {
+			return Promise.reject({ message: __('This Sales Order has changed since the page was opened. Reload the page and try again.') });
+		}
+
+		w.find('.v-po-no').html(NSo.cr_input({ f: 'po_no', type: 'Data', cur: doc.po_no || '', width: 180 }));
+
+		// the existing address choices of the order's customer
+		const ship_cur = doc.shipping_address_name || '';
+		const $ship = w.find('.v-shipping');
+		const ship_label = $ship.text().trim() || ship_cur;
+		$ship.html(NSo.cr_select({ f: 'shipping_address_name', cur: ship_cur, options: [{ value: ship_cur, label: ship_label }] }));
+		NSo.shipping_options(doc).then((opts) => {
+			const $sel = w.find('select.ocr-cr-in[data-f="shipping_address_name"]');
+			if (!$sel.length) return;
+			const keep = $sel.val();
+			if (!opts.some((o) => o.value === ship_cur)) opts.unshift({ value: ship_cur, label: ship_label });
+			$sel.html(opts.map((o) => `<option value="${this._esc(o.value)}">${this._esc(o.label)}</option>`).join(''));
+			$sel.val(keep);
+		});
+
+		$rows.each((i, tr) => {
+			const it = items[i];
+			const $tr = $(tr);
+			[
+				['.v-sp', 'custom_selling_price'],
+				['.v-fd', 'custom_flat_discount'],
+				['.v-of', 'custom_offer'],
+				['.v-ad', 'custom_additional_discount'],
+			].forEach(([sel, f]) => {
+				$tr.find(sel).html(NSo.cr_input({ f, type: 'Float', cur: it[f], row: it.name, width: 90 }));
+			});
+		});
+		// Flat Discount % and Selling Price follow each other: only the one edited last is sent
+		w.off('input.ocrcr').on('input.ocrcr', '.v-items .ocr-cr-in', function () {
+			const other = { custom_flat_discount: 'custom_selling_price', custom_selling_price: 'custom_flat_discount' }[$(this).attr('data-f')];
+			if (!other) return;
+			const $o = $(this).closest('tr').find(`.ocr-cr-in[data-f="${other}"]`);
+			$o.val($o.attr('data-cur')).removeClass('ocr-cr-changed');
+		});
+
+		w.find('.sec-cash-disc').show();
+		w.find('.v-cash-disc-pct').html(NSo.cr_input({ f: 'custom_cash_discount', type: 'Float', cur: doc.custom_cash_discount, width: 110 }));
+	}
+
+	/** A controlled order is changed or cancelled only through a request: its own edit and
+	 * cancel actions are not offered (the server refuses them anyway). */
+	_apply_request_lock(ctx) {
+		if (!ctx || !ctx.stage || ctx.stage === 'Existing Workflow') return;
+		[this.btn_edit_so, this.btn_cancel_so, this.btn_reject_so].forEach((b) => b && b.hide());
 	}
 
 	_has(parent, key) {
@@ -1028,7 +1134,8 @@ var SalesOrderEntryView = class {
 					const rem = flt(remaining_map[it.item_code] || 0);
 					remTd = `<td class="text-right">${rem > 0 ? `<strong>${rem}</strong>` : '0'}</td>`;
 				}
-				tb.append(`<tr>
+				// data-idx / v-sp v-fd v-of v-ad: the cells Change Request mode turns into inputs
+				tb.append(`<tr data-idx="${i}" data-item="${this._esc(it.item_code || '')}">
 					<td>${i + 1}</td>
 					<td class="text-center">${imgTag}</td>
 					<td>${sku}</td>
@@ -1037,10 +1144,10 @@ var SalesOrderEntryView = class {
 					${remTd}
 					<td class="text-right">${box != null ? box : '—'}</td>
 					<td class="text-right">${mrp}</td>
-					<td class="text-right">${sp}</td>
-					<td class="text-right">${fd != null ? fd : '—'}</td>
-					<td class="text-right">${of != null ? of : '—'}</td>
-					<td class="text-right">${ad != null ? ad : '—'}</td>
+					<td class="text-right v-sp">${sp}</td>
+					<td class="text-right v-fd">${fd != null ? fd : '—'}</td>
+					<td class="text-right v-of">${of != null ? of : '—'}</td>
+					<td class="text-right v-ad">${ad != null ? ad : '—'}</td>
 					<td>${rmk}</td>
 					<td class="text-right"><strong>${amt}</strong></td>
 				</tr>`);

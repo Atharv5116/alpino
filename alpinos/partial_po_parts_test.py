@@ -130,8 +130,10 @@ def _run():
 	pl2 = _copy_pick_list(pl1, D2, "INV-H1")
 	frappe.db.set_value("Sales Order", so, "custom_partial_order_allowed", 1, update_modified=False)
 	ref2 = so + "/2"
+	# Change & Cancellation spec 16.5: once the order is in parts, part 1 reads /1 as well
+	ref1 = so + "/1"
 	check("two parts: numbered, each on its own day; part 2 does not take the order's number",
-		lambda: _assert(_shape(PO.order_parts(so)) == [(so, D1, "INV-H1", True), (ref2, D2, "", False)],
+		lambda: _assert(_shape(PO.order_parts(so)) == [(ref1, D1, "INV-H1", True), (ref2, D2, "", False)],
 			_shape(PO.order_parts(so))))
 
 	buyer = frappe.db.get_value("Buyer Master", {}, "name")
@@ -140,7 +142,7 @@ def _run():
 			update_modified=False)
 		frappe.db.set_value("Buyer Master", buyer, "partial_order_allowed", 1, update_modified=False)
 		check("partial allowed on the buyer only: still numbered",
-			lambda: _assert([p.reference for p in PO.order_parts(so)] == [so, ref2], _shape(PO.order_parts(so))))
+			lambda: _assert([p.reference for p in PO.order_parts(so)] == [ref1, ref2], _shape(PO.order_parts(so))))
 		frappe.db.set_value("Buyer Master", buyer, "partial_order_allowed", 0, update_modified=False)
 		frappe.db.set_value("Sales Order", so, "custom_partial_order_allowed", 1, update_modified=False)
 
@@ -160,7 +162,7 @@ def _run():
 	check("part 2's PDF saved under the hashed name: found",
 		lambda: _assert(PO.order_parts(so)[1].fetched and PO.order_parts(so)[1].invoice_pdf == url, PO.order_parts(so)[1]))
 	check("part 1 is unchanged by part 2's invoice",
-		lambda: _assert(_shape(PO.order_parts(so))[0] == (so, D1, "INV-H1", True), _shape(PO.order_parts(so))))
+		lambda: _assert(_shape(PO.order_parts(so))[0] == (ref1, D1, "INV-H1", True), _shape(PO.order_parts(so))))
 
 	check("part_of_pick_list: each Pick List its own part",
 		lambda: _assert((PO.part_of_pick_list(pl1).part_no, PO.part_of_pick_list(pl2).part_no) == (1, 2)))
@@ -168,7 +170,7 @@ def _run():
 		lambda: _assert(PO.part_of_delivery_note(dn2).reference == ref2))
 	frappe.db.sql("UPDATE `tabDelivery Note Item` SET against_pick_list = NULL WHERE parent = %s", dn2)
 	check("part_of_delivery_note without a Pick List: part 1",
-		lambda: _assert(PO.part_of_delivery_note(dn2).reference == so))
+		lambda: _assert(PO.part_of_delivery_note(dn2).reference == ref1))
 
 	other = frappe.db.get_value("Sales Order", {"docstatus": 1, "name": ("!=", so)}, "name")
 	check("many orders at once read the same as one at a time", lambda: _assert(

@@ -4,9 +4,12 @@ When Partial PO is allowed (the order's own flag, set from the Buyer Master when
 the Buyer Master's) and the order has more than one submitted Pick List, the Accounts Format
 Report shows each Pick List as its own part:
 
-    1st Pick List  SOR-2627-05995
+    1st Pick List  SOR-2627-05995/1
     2nd Pick List  SOR-2627-05995/2
     3rd Pick List  SOR-2627-05995/3 ...
+
+(SO / PL / DN Change & Cancellation spec v1.0, 16.5: the first part reads /1 as well. The upload
+still takes the plain order name for part 1, as exported before.)
 
 The parts are numbered in the order the Pick Lists were made, so a part keeps its number once it
 has been exported. The Invoice Mapping upload reads the same references back (parse) to find the
@@ -23,16 +26,18 @@ _REF = re.compile(r"^(?P<so>.+?)/(?P<n>[0-9]+)$")
 
 
 def parse(reference):
-	"""("SOR-2627-05995", 2) for "SOR-2627-05995/2"; (reference, 1) for a plain one."""
+	"""("SOR-2627-05995", 2) for "SOR-2627-05995/2", ("SOR-2627-05995", 1) for ".../1";
+	(reference, 1) for a plain one."""
 	reference = (reference or "").strip()
 	m = _REF.match(reference)
-	if m and cint(m.group("n")) >= 2:
+	if m and cint(m.group("n")) >= 1:
 		return m.group("so").strip(), cint(m.group("n"))
 	return reference, 1
 
 
 def reference(so_name, n):
-	return so_name if cint(n) <= 1 else f"{so_name}/{cint(n)}"
+	"""The reference of part `n` of an order listed in parts (spec 16.5: /1, /2, /3 ...)."""
+	return so_name if cint(n) < 1 else f"{so_name}/{cint(n)}"
 
 
 def partial_po_allowed(so_name):

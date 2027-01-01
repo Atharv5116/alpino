@@ -106,7 +106,9 @@ def _hp125():
 		_assert(PO.parse("SOR-2627-05995") == ("SOR-2627-05995", 1), PO.parse("SOR-2627-05995"))
 		_assert(PO.parse("SOR-2627-05995/2") == ("SOR-2627-05995", 2), PO.parse("SOR-2627-05995/2"))
 		_assert(PO.parse(" SOR-2627-05995/3 ") == ("SOR-2627-05995", 3), "spaces")
-		_assert(PO.reference("SOR-2627-05995", 1) == "SOR-2627-05995" and PO.reference("SOR-2627-05995", 4) == "SOR-2627-05995/4", "reference")
+		# Change & Cancellation spec 16.5: part 1 reads /1 too; a plain number still means part 1
+		_assert(PO.parse("SOR-2627-05995/1") == ("SOR-2627-05995", 1), PO.parse("SOR-2627-05995/1"))
+		_assert(PO.reference("SOR-2627-05995", 1) == "SOR-2627-05995/1" and PO.reference("SOR-2627-05995", 4) == "SOR-2627-05995/4", "reference")
 
 	check("#125 references: SOR / SOR/2 / SOR/3 ... read both ways", _parse)
 

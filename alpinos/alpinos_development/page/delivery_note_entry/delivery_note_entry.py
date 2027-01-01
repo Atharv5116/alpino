@@ -65,8 +65,12 @@ def get_delivery_note_data(name):
 		"posting_date": formatdate(str(dn.posting_date)) if dn.posting_date else "",
 		"custom_sales_order_id": dn.get("custom_sales_order_id") or "",
 		# Invoice No is set on the Sales Order; show its live value -- for a later part of an
-		# order dispatched in parts, that part's own invoice (the order's is Part 1's).
-		"custom_invoice_no": _note_invoice_nos([dn.name]).get(dn.name, ""),
+		# order dispatched in parts, that part's own invoice (the order's is Part 1's); masked
+		# under a pending Change / Cancellation Request (spec 9.5).
+		"custom_invoice_no": _shown_invoice(
+			_note_invoice_nos([dn.name]).get(dn.name, ""),
+			dn.get("custom_sales_order_id"), pick_list_name,
+		) or "",
 		"pick_list_name": pick_list_name,
 		"custom_lr_gr_no": dn.get("custom_lr_gr_no") or "",
 		"custom_dispatch_from": dn.get("custom_dispatch_from") or "",
@@ -415,6 +419,10 @@ def get_delivery_note_list(
 
 	for r in rows:
 		r["custom_invoice_no"] = inv_by_dn.get(r.name, "")
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows(rows, so_key="custom_sales_order_id", pdf_fields=())
+	for r in rows:
 		if r.get("custom_dispatch_date"):
 			try:
 				r["custom_dispatch_date"] = formatdate(str(r["custom_dispatch_date"])[:10])
@@ -459,6 +467,15 @@ def _note_invoice_nos(dn_names):
 	from alpinos.sales_order_invoices import delivery_note_parts
 
 	return {dn: (part.invoice_no or "") for dn, part in delivery_note_parts(dn_names).items()}
+
+
+def _shown_invoice(value, sales_order, pick_list=None):
+	"""Change & Cancellation spec 9.5: what a non-Accounts user may see of the invoice number."""
+	if not value or not sales_order:
+		return value
+	from alpinos.order_requests.restrictions import mask_value
+
+	return mask_value(value, sales_order, pick_list or None)
 
 
 # Changes(HP) #45: the bulk LR sheet carries the dispatch line as the Delivery Note list
@@ -551,7 +568,10 @@ def _lr_rows(names=None):
 	invoices = _note_invoice_nos([dn.name for dn in dns])
 	for dn in dns:
 		dn["pick_list"] = picks.get(dn.name, "")
-		dn["invoice_id"] = invoices.get(dn.name, "")
+		# Change & Cancellation spec 9.5: masked under a pending request
+		dn["invoice_id"] = _shown_invoice(
+			invoices.get(dn.name, ""), dn.get("custom_sales_order_id"), picks.get(dn.name) or None
+		) or ""
 		dn["posting_date"] = getdate(dn.get("posting_date")) if dn.get("posting_date") else None
 		dn["custom_dispatch_date"] = (
 			getdate(dn.get("custom_dispatch_date")) if dn.get("custom_dispatch_date") else None

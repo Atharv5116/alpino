@@ -747,8 +747,16 @@ def _sales_orders_zip(names, no_letterhead=0):
 	format_name = (meta.default_print_format or "").strip() or "Standard"
 	no_letterhead = cint(no_letterhead)
 
+	# Change & Cancellation spec 9.4: an order under a pending request is left out
+	from alpinos.order_requests import downloads as DL
+	from alpinos.order_requests.restrictions import download_split
+
+	names, restricted = download_split("Sales Order", names)
+	if restricted and not names:
+		DL.refuse_all(restricted)
+	DL.note(restricted)
 	buf = BytesIO()
-	failed = []
+	failed = list(restricted)
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
 		for name in names:
 			# get_print enforces read permission on each document.
@@ -984,11 +992,14 @@ def download_sales_invoices_zip(names):
 	if not names:
 		frappe.throw(_("Please select at least one Sales Order."))
 
+	from alpinos.order_requests import downloads as DL
+
 	buf = BytesIO()
 	added = 0
 	used = {}
 	exported = []
 	seen = set()
+	restricted = []
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
 		for _key, name, invoices in order_invoices(names):
 			# get_file / this loop respect read permission on the order.
@@ -999,6 +1010,10 @@ def download_sales_invoices_zip(names):
 				if not file_url or (name, invoice.invoice_no, file_url) in seen:
 					continue
 				seen.add((name, invoice.invoice_no, file_url))
+				# Change & Cancellation spec 9.4: an invoice under a pending request stays out
+				if not DL.invoice_allowed(name, file_url):
+					restricted.append(_key or name)
+					continue
 				try:
 					content = get_file(file_url)[1]
 					if isinstance(content, str):
@@ -1018,8 +1033,11 @@ def download_sales_invoices_zip(names):
 				added += 1
 				exported.append(invoice)
 
+	if not added and restricted:
+		DL.refuse_all(restricted)
 	if not added:
 		frappe.throw(_("None of the selected Sales Orders have a fetched invoice PDF yet."))
+	DL.note(restricted)
 
 	# Mark the exported invoices as downloaded so they drop off the "Pending Invoice
 	# Downloads" list. No skip/validation here — a bulk export always downloads
@@ -1063,10 +1081,17 @@ def download_orders_with_invoices_pdf(names, no_letterhead=0):
 		for page in PdfReader(BytesIO(pdf_bytes)).pages:
 			writer.add_page(page)
 
+	from alpinos.order_requests import downloads as DL
+
+	restricted = []
 	for key, name, invoices in order_invoices(names):
 		# get_print / get_file both enforce read permission on the order.
 		if not name or not frappe.has_permission("Sales Order", "read", doc=name):
 			failed.append(key)
+			continue
+		# Change & Cancellation spec 9.4: an order under a pending request is left out
+		if not DL.doc_allowed("Sales Order", name):
+			restricted.append(key)
 			continue
 		# 1) Sales Order pages (always).
 		try:
@@ -1082,6 +1107,10 @@ def download_orders_with_invoices_pdf(names, no_letterhead=0):
 			file_url = (invoice.invoice_pdf or "").strip()
 			if not file_url:
 				continue
+			if not DL.invoice_allowed(name, file_url):
+				if key not in restricted:
+					restricted.append(key)
+				continue
 			try:
 				content = get_file(file_url)[1]
 				if isinstance(content, str):
@@ -1092,11 +1121,14 @@ def download_orders_with_invoices_pdf(names, no_letterhead=0):
 					frappe.db.set_value("Sales Order", name, "custom_invoice_downloaded", 1, update_modified=False)
 			except Exception:
 				frappe.log_error(title="Order+Invoice: invoice PDF failed for {0} ({1})".format(name, file_url))
-		if not appended:
+		if not appended and key not in restricted:
 			missing_invoice.append(key)
 
+	if not orders_added and restricted:
+		DL.refuse_all(restricted)
 	if not orders_added:
 		frappe.throw(_("Could not generate any Sales Order PDFs for the selection."))
+	DL.note(restricted)
 	frappe.db.commit()
 
 	out = BytesIO()
@@ -1146,12 +1178,28 @@ def _bundle_parts(name, wanted, format_name, no_letterhead, invoice=None):
 		invoice = next(iter(order_invoices([name])[0][2]), None) or frappe._dict(
 			sales_order=name, pick_list=None, invoice_no="", invoice_pdf="", own=True
 		)
+	from alpinos.order_requests import downloads as DL
+
 	produced, missing = [], []
 
 	for part in BUNDLE_PARTS:
 		if part not in wanted:
 			continue
 		try:
+			# Change & Cancellation spec 9.4: a document under a pending request stays out
+			if part == "so" and not DL.doc_allowed("Sales Order", name):
+				missing.append(_("{0} (restricted)").format(BUNDLE_LABELS[part]))
+				continue
+			if part == "pl":
+				_pl = _pick_list_for(name, invoice)
+				if _pl and not DL.doc_allowed("Pick List", _pl):
+					missing.append(_("{0} (restricted)").format(BUNDLE_LABELS[part]))
+					continue
+			if part == "invoice":
+				_url = (invoice.invoice_pdf or "").strip()
+				if _url and not DL.invoice_allowed(name, _url):
+					missing.append(_("{0} (restricted)").format(BUNDLE_LABELS[part]))
+					continue
 			if part == "so":
 				produced.append((
 					BUNDLE_LABELS[part],
@@ -1379,6 +1427,11 @@ def download_single_invoice(name, invoice_no=None):
 		invoice = match
 	if not file_url:
 		frappe.throw(_("This Sales Order has no invoice PDF to download."))
+	# Change & Cancellation spec 9.4, 9.7: closed under a pending request, open for Accounts
+	from alpinos.order_requests import downloads as DL
+
+	if not DL.invoice_allowed(name, file_url):
+		DL.refuse_all([name])
 	content = get_file(file_url)[1]
 	if isinstance(content, str):
 		content = content.encode("utf-8")
@@ -2302,6 +2355,11 @@ def get_sales_order_entry_view_payload(sales_order):
 	if not show_remaining:
 		remaining_qty = {}
 
+	# Change & Cancellation spec 9.5: the order's invoice under a pending request is masked
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows([parent], so_key="name")
+
 	return {
 		"parent": parent,
 		"items": items,
@@ -2598,6 +2656,11 @@ def _attach_so_list_row_extras(rows):
 		r["invoice_count"] = inv_counts.get(r.name, 0)
 		r["invoice_downloaded"] = 1 if meta.get("custom_invoice_downloaded") else 0
 		r["asn_details"] = asn_map.get(r.name) or []
+	# Change & Cancellation spec 9.5: the invoice of a record under a pending request is masked
+	from alpinos.order_requests.restrictions import mark_download_blocked, mask_rows
+
+	mask_rows(rows, so_key="name", no_fields=("invoice_no",), pdf_fields=("has_invoice_pdf",))
+	mark_download_blocked(rows, "Sales Order", so_key="name")
 
 	# Opportunity to SO doc Section 8: Payment Status / Payment Attachments of the linked
 	# Quotation, read live (the Accounts layout shows them)

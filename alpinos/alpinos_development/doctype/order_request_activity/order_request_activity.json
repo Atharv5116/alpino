@@ -1,0 +1,193 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-13 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "activity",
+  "performed_by",
+  "performed_at",
+  "request",
+  "reference_doctype",
+  "reference_name",
+  "sales_order",
+  "pick_list",
+  "delivery_note",
+  "fulfilment_reference",
+  "details",
+  "event_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "activity",
+   "fieldtype": "Data",
+   "label": "Activity",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "performed_by",
+   "fieldtype": "Data",
+   "label": "Performed By",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "performed_at",
+   "fieldtype": "Datetime",
+   "label": "Date & Time",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request",
+   "fieldtype": "Link",
+   "label": "Request ID",
+   "options": "Order Change and Cancellation Request",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "Reference DocType",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference Document",
+   "options": "reference_doctype",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "pick_list",
+   "fieldtype": "Link",
+   "label": "Pick List",
+   "options": "Pick List",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fulfilment_reference",
+   "fieldtype": "Data",
+   "label": "Fulfilment Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Long Text",
+   "label": "Details",
+   "read_only": 1
+  },
+  {
+   "fieldname": "event_key",
+   "fieldtype": "Data",
+   "label": "Event Key",
+   "hidden": 1,
+   "unique": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-13 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Order Request Activity",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "delete": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "in_create": 1
+}

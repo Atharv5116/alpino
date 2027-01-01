@@ -200,7 +200,9 @@ def _hp125():
 		_assert(PO.parse("SOR-2627-05995") == ("SOR-2627-05995", 1), PO.parse("SOR-2627-05995"))
 		_assert(PO.parse("SOR-2627-05995/2") == ("SOR-2627-05995", 2), PO.parse("SOR-2627-05995/2"))
 		_assert(PO.parse(" SOR-2627-05995/3 ") == ("SOR-2627-05995", 3), "spaces")
-		_assert(PO.reference("SOR-2627-05995", 1) == "SOR-2627-05995" and PO.reference("SOR-2627-05995", 4) == "SOR-2627-05995/4", "reference")
+		# Change & Cancellation spec 16.5: part 1 reads /1 too; a plain number still means part 1
+		_assert(PO.parse("SOR-2627-05995/1") == ("SOR-2627-05995", 1), PO.parse("SOR-2627-05995/1"))
+		_assert(PO.reference("SOR-2627-05995", 1) == "SOR-2627-05995/1" and PO.reference("SOR-2627-05995", 4) == "SOR-2627-05995/4", "reference")
 
 	check("#125 references: SOR / SOR/2 / SOR/3 ... read both ways", _parse)
 
@@ -254,7 +256,7 @@ def _hp125():
 		_assert(out["invoices_mapped"] == 2 and any("no part 9" in x for x in out["skipped"]), out)
 		rows = AFR.execute(frappe._dict(sales_order=so))[1]
 		inv = {r.get("sales_order_id"): r.get("invoice_no") for r in rows}
-		_assert(inv.get(so) == f"{TAG}-1" and inv.get(f"{so}/2") == f"{TAG}-2", inv)
+		_assert(inv.get(f"{so}/1") == f"{TAG}-1" and inv.get(f"{so}/2") == f"{TAG}-2", inv)
 		_assert(was_so is None or True, "")
 
 	check("#125 Invoice Mapping upload: SOR -> part 1, SOR/2 -> part 2's Pick List, all logged on the order; an unknown part is refused", _upload)

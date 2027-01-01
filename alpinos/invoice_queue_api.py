@@ -209,9 +209,10 @@ def _first_row_only(expr):
 
 # Numbered SOR-.../2 when Partial PO is allowed (the order's flag, else its Buyer Master's).
 _NUMBERED = "(IFNULL(so.custom_partial_order_allowed, 0) = 1 OR IFNULL(pbm.partial_order_allowed, 0) = 1)"
-# The row's Sales Order ID as shown.
+# The row's Sales Order ID as shown. Change & Cancellation spec 16.5: every part of an
+# order listed in parts carries its suffix, /1 included.
 _SO_REF = (
-	f"(CASE WHEN IFNULL(part.part_no, 1) >= 2 AND {_NUMBERED}"
+	f"(CASE WHEN IFNULL(part.part_no, 0) >= 1 AND {_NUMBERED}"
 	" THEN CONCAT(so.name, '/', part.part_no) ELSE so.name END)"
 )
 # What the row's downloads name: the order, or "<order>/<n>" for one part of an order in parts
@@ -714,6 +715,12 @@ def _build(filters, columns, sort_field, sort_dir):
 		if key == "invoice_id":
 			# The column shows AHF/26-27/6055 but the order stores 6055: accept either.
 			value = _strip_invoice_prefix(value)
+			# Change & Cancellation spec 9.5: a masked invoice number is not found by searching for it
+			from alpinos.order_requests.restrictions import unmasked_orders_sql
+
+			hide = unmasked_orders_sql("so")
+			if hide:
+				conditions.append(hide)
 		if key == "only_invoice":
 			if not sees_only_invoice() or value not in ("Yes", "No"):
 				continue
@@ -774,6 +781,11 @@ def _fetch(filters, columns, sort_field, sort_dir, start=0, limit=None):
 	)[0][0]
 	if "undispatched" in select_keys:
 		attach_undispatched(rows)
+	# SO / PL / DN Change & Cancellation spec 9.5: an invoice under a pending request is masked
+	# for a non-Accounts user, on screen and in the export alike
+	from alpinos.order_requests.restrictions import mask_rows
+
+	mask_rows(rows, so_key="so_name", pl_key="pick_list", no_fields=("invoice_id",), pdf_fields=())
 	return rows, cint(total), select_keys
 
 

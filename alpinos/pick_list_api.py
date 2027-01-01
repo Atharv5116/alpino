@@ -491,6 +491,14 @@ def download_pick_list_pdfs_zip(pick_lists):
 	if not pick_lists:
 		frappe.throw(frappe._("Please select at least one Pick List."))
 
+	# Change & Cancellation spec 9.4: a Pick List under a pending request is left out
+	from alpinos.order_requests import downloads as DL
+	from alpinos.order_requests.restrictions import download_split
+
+	pick_lists, restricted = download_split("Pick List", pick_lists)
+	if restricted and not pick_lists:
+		DL.refuse_all(restricted)
+	DL.note(restricted)
 	buf = BytesIO()
 	added = 0
 	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -1027,6 +1035,8 @@ def create_delivery_note_from_pick_list(pick_list_name):
 				dn.append("custom_dispatch_to", {"dispatch_to_address": dispatch_to})
 
 		dn.flags.ignore_mandatory = True
+		# still part of making the note: checked as a creation, not as an edit of a locked note
+		dn.flags.order_request_creating = True
 		dn.save(ignore_permissions=True)
 		frappe.db.commit()
 	finally:

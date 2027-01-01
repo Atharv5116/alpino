@@ -261,7 +261,8 @@ def _run():
 	# ---- part 1 went out on D1 and was invoiced; the rest moved to D2 as part 2
 	frappe.db.set_value("Sales Order", name, "custom_dispatch_date", D2, update_modified=False)
 	pl2 = _copy_pick_list(pl1, D2, INV2)
-	row1 = (name + "/1", name, D1, f"AHF/30-31/{INV1}", pl1, "Yes", "No")
+	# Change & Cancellation spec 16.5: part 1 shows /1 as well
+	row1 = (name + "/1", name + "/1", D1, f"AHF/30-31/{INV1}", pl1, "Yes", "No")
 	row2_no_pdf = (ref2, ref2, D2, f"AHF/31-32/{INV2}", pl2, "No", "No")
 
 	check("OFR: part 2's invoice is its own row, on its own day, its PDF not fetched yet", lambda: _assert(

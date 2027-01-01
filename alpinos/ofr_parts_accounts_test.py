@@ -159,8 +159,10 @@ def _run():
 	# part 2 on D2, made after the invoice: its Pick List fetched the order's number
 	pl2 = _copy_pick_list(pl1, D2, inv1)
 	ref2 = a + "/2"
+	# Change & Cancellation spec 16.5: once the order is in parts, part 1 reads /1 as well
+	ref1 = a + "/1"
 	check("part 1 keeps its own day, invoice and Linked once part 2 exists",
-		lambda: _eq(_rows(a, D1), [(a, pl1, D1, inv1, pdf1, 1)]))
+		lambda: _eq(_rows(a, D1), [(ref1, pl1, D1, inv1, pdf1, 1)]))
 	check("part 2 on its own day: Pending, without part 1's invoice or PDF",
 		lambda: _eq(_rows(a, D2), [(ref2, pl2, D2, "", "", 0)]))
 	check("cards on part 2's day: 1 Pending, 0 Total", lambda: _eq(_counts(D2), (1, 0)))
@@ -176,7 +178,7 @@ def _run():
 	check("Pending card over both days: part 2 only",
 		lambda: _eq(_rows(a, D1, D2, card="pending"), [(ref2, pl2, D2, inv2, "", 0)]))
 	check("Total card over both days: part 1 only",
-		lambda: _eq(_rows(a, D1, D2, card="total"), [(a, pl1, D1, inv1, pdf1, 1)]))
+		lambda: _eq(_rows(a, D1, D2, card="total"), [(ref1, pl1, D1, inv1, pdf1, 1)]))
 	check("Daily Report: part 2 stays out until its own PDF is fetched",
 		lambda: _eq(_daily(a, D1, D2), [pl1]))
 
@@ -186,7 +188,7 @@ def _run():
 		lambda: _eq(_rows(a, D2), [(ref2, pl2, D2, inv2, pdf2, 1)]))
 	check("cards on part 2's day: 0 Pending, 1 Total", lambda: _eq(_counts(D2), (0, 1)))
 	check("a range over both days: both parts, each on its own day", lambda: _eq(
-		_rows(a, D1, D2), sorted([(a, pl1, D1, inv1, pdf1, 1), (ref2, pl2, D2, inv2, pdf2, 1)])))
+		_rows(a, D1, D2), sorted([(ref1, pl1, D1, inv1, pdf1, 1), (ref2, pl2, D2, inv2, pdf2, 1)])))
 	check("Daily Report: each part on its own day once its PDF is fetched",
 		lambda: (_eq(_daily(a, D1, D2), sorted([pl1, pl2])), _eq(_daily(a, D1), [pl1]), _eq(_daily(a, D2), [pl2])))
 
@@ -208,7 +210,7 @@ def _run():
 			frappe.db.get_value("Pick List", pl1, "custom_invoice_no"), frappe.db.get_value("Pick List", pl2, "custom_invoice_no")),
 		(("", ""), "", "")))
 	check("Delink: both parts Pending again",
-		lambda: _eq(_rows(a, D1, D2), sorted([(a, pl1, D1, "", "", 0), (ref2, pl2, D2, "", "", 0)])))
+		lambda: _eq(_rows(a, D1, D2), sorted([(ref1, pl1, D1, "", "", 0), (ref2, pl2, D2, "", "", 0)])))
 
 	# Delink of a normal order: as before, its PDF File and number go
 	fb, _url = _file(b, invb)

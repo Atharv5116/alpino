@@ -1,0 +1,250 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-13 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "request",
+  "requested_from",
+  "originating_document",
+  "affected_doctype",
+  "affected_document",
+  "sales_order",
+  "field_name",
+  "field_label",
+  "product_category",
+  "sku",
+  "previous_value",
+  "new_value",
+  "change_type",
+  "requested_by",
+  "requested_at",
+  "approved_by",
+  "approved_at",
+  "changed_by",
+  "changed_at",
+  "seq"
+ ],
+ "fields": [
+  {
+   "fieldname": "request",
+   "fieldtype": "Link",
+   "label": "Request ID",
+   "options": "Order Change and Cancellation Request",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_from",
+   "fieldtype": "Data",
+   "label": "Requested From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "originating_document",
+   "fieldtype": "Data",
+   "label": "Originating Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "affected_doctype",
+   "fieldtype": "Link",
+   "label": "Affected DocType",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "affected_document",
+   "fieldtype": "Dynamic Link",
+   "label": "Affected Document",
+   "options": "affected_doctype",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "field_name",
+   "fieldtype": "Data",
+   "label": "Field Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "field_label",
+   "fieldtype": "Data",
+   "label": "Field",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "product_category",
+   "fieldtype": "Data",
+   "label": "Product Category",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sku",
+   "fieldtype": "Link",
+   "label": "SKU",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_value",
+   "fieldtype": "Long Text",
+   "label": "Previous Value",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "new_value",
+   "fieldtype": "Long Text",
+   "label": "New Value",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "change_type",
+   "fieldtype": "Select",
+   "label": "Change Type",
+   "options": "Modified\nRemoved\nRestored\nAutomatically Calculated\nAutomatically Updated",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Requested By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "fieldtype": "Datetime",
+   "label": "Requested At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_at",
+   "fieldtype": "Datetime",
+   "label": "Approved At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "changed_by",
+   "fieldtype": "Data",
+   "label": "Changed By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "changed_at",
+   "fieldtype": "Datetime",
+   "label": "Changed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "seq",
+   "fieldtype": "Int",
+   "label": "Sequence",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-13 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alpinos Development",
+ "name": "Order Change Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "delete": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "E-Commerce Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Admin",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "Warehouse Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "in_create": 1
+}

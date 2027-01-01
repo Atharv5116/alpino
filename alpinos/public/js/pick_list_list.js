@@ -1,5 +1,16 @@
 frappe.listview_settings["Pick List"] = {
 	onload: function(listview) {
+		// Change & Cancellation Requests (spec 7.11). The List view redirects to the Pick List
+		// page, which handles ?pending_cancellation=1 itself; the Report view stays here.
+		if (window.alpinos && alpinos.order_requests && alpinos.order_requests.can_view_pending('Pick List')) {
+			listview.page.add_inner_button(__('Pending Cancellation'), () =>
+				alpinos.order_requests.open_pending_cancellations('Pick List')
+			);
+			if (String((frappe.get_route() || [])[2] || '').toLowerCase() === 'report') {
+				alpinos.order_requests.consume_pending_route('Pick List');
+			}
+		}
+
 		listview.page.add_action_item(__("Edit Custom Fields"), function () {
 			const checked_items = listview.get_checked_items();
 			if (!checked_items.length) {
