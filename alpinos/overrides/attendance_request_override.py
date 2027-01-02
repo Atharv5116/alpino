@@ -556,18 +556,24 @@ class CustomAttendanceRequest(HRMSAttendanceRequest):
 			        "skip_auto_attendance", "from_attendance_request"],
 		)
 		# Skip Auto Attendance keeps a punch out of the automatic marking, but a punch an
-		# approved request wrote is exactly what this marking is for, so it stays.
+		# approved request wrote is exactly what this marking is for, so it stays. When a punch
+		# lands after approval (attendance_healer), every punch counts, as in the healer and on
+		# My Workday: HRMS flags a real punch that arrives after the day was marked.
+		follow = bool(self.flags.get("untouched_from_punches"))
 		logs = [
 			l for l in logs
-			if not cint(l.get("skip_auto_attendance")) or cint(l.get("from_attendance_request"))
+			if follow or not cint(l.get("skip_auto_attendance")) or cint(l.get("from_attendance_request"))
 		]
 		
 		in_time = out_time = working_hours = None
 		late_entry = early_exit = False
 		
-		# Use Shift Type to calculate bounds if applicable
-		if self.shift:
-			shift_doc = frappe.get_doc("Shift Type", self.shift)
+		# Use Shift Type to calculate bounds if applicable. A request carries no shift when it
+		# was raised without one (the field is hidden); after a late punch the day's own
+		# Attendance shift measures it, first log to last, as the healer does.
+		calc_shift = self.shift or (doc.get("shift") if follow and doc else None)
+		if calc_shift:
+			shift_doc = frappe.get_doc("Shift Type", calc_shift)
 			if logs:
 				# ensure logs have shift boundaries for hr calculation
 				for log in logs:
@@ -612,7 +618,6 @@ class CustomAttendanceRequest(HRMSAttendanceRequest):
 		# sides are its to set.
 		# When a punch lands after approval (attendance_healer), the side the request did not
 		# tick takes the punches instead, or the new punch could never reach the day.
-		follow = bool(self.flags.get("untouched_from_punches"))
 		if self.reason != "On Duty" and doc:
 			row = self._detail_for(date)
 			if row:

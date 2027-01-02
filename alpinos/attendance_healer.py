@@ -174,8 +174,9 @@ def _heal_request_day(att_name, checkin):
 	punch that lands after that (the device re-sending the real exit the edit had moved) was
 	then never counted: the day stayed Absent while My Workday, which reads the punches,
 	showed the new times. The request's own marking runs again for the day, with the side
-	it did not tick following the punches. On Duty, Work From Home and a half day on that
-	date state the day themselves, so a punch leaves them as they are.
+	it did not tick following all the day's punches. On Duty, Work From Home, a half day on
+	that date and a request that set both times state the day themselves, so a punch
+	leaves them as they are.
 	"""
 	req_name = frappe.db.get_value("Attendance", att_name, "attendance_request")
 	if not req_name:
@@ -189,6 +190,9 @@ def _heal_request_day(att_name, checkin):
 		or not hasattr(req, "create_or_update_attendance")
 	):
 		return True
+	row = req._detail_for(day) if hasattr(req, "_detail_for") else None
+	if row and row.get("edit_check_in") and row.get("edit_check_out"):
+		return True  # both times were set by the request: the day is already decided
 	req.flags.untouched_from_punches = True
 	mute = frappe.flags.mute_messages
 	frappe.flags.mute_messages = True

@@ -153,3 +153,64 @@ def _run():
 
 	check("HRMS: a punch on an On Duty day leaves the request's day as it is",
 		_on_duty_day_is_left_alone)
+
+	def _a_flagged_real_exit_still_counts():
+		"""Parth Mehta's 02-11-2026 shape: the real exit is flagged Skip Auto Attendance (HRMS
+		flags a punch that arrives after the day was marked) and a stray punch lands later."""
+		emp3 = _insert("Employee", name=f"{tag}-EMP3", employee_name=f"{tag} Flagged Exit",
+			status="Active", company=company, date_of_joining="2026-01-01")
+		d3 = "2026-11-02"
+		req3 = _request(tag + "C", emp3, shift, company, d3, edit_in="10:04:10")
+		_insert("Employee Checkin", name=f"{tag}-P1", employee=emp3, log_type="IN", time=f"{d3} 10:04:10",
+			shift=shift, from_attendance_request=1)
+		_insert("Employee Checkin", name=f"{tag}-P2", employee=emp3, log_type="OUT", time=f"{d3} 18:45:12",
+			shift=shift, skip_auto_attendance=1)
+		att3 = _insert("Attendance", name=f"{tag}-ATT3", employee=emp3, attendance_date=d3, docstatus=1,
+			status="Present", shift=shift, company=company, attendance_request=req3.name,
+			in_time=f"{d3} 10:04:10", out_time=f"{d3} 18:45:12", working_hours=8.68)
+		ck = _insert("Employee Checkin", name=f"{tag}-P3", employee=emp3, log_type="IN", time=f"{d3} 10:26:45", shift=shift)
+		heal_on_checkin(frappe.get_doc("Employee Checkin", ck))
+		row = frappe.db.get_value("Attendance", att3, ["status", "out_time", "working_hours"], as_dict=True)
+		_assert(str(row.out_time).endswith("18:45:12") and row.status == "Present",
+			f"the flagged 18:45 exit was dropped: {row}")
+
+	check("HRMS: a real exit flagged Skip Auto Attendance still ends the day after a late punch",
+		_a_flagged_real_exit_still_counts)
+
+	def _both_times_set_by_the_request_stay():
+		"""Altaf Khatik's 17-10-2026 shape: HR approved both times; a punch must not re-decide the day."""
+		emp4 = _insert("Employee", name=f"{tag}-EMP4", employee_name=f"{tag} Both Times",
+			status="Active", company=company, date_of_joining="2026-01-01")
+		d4 = "2026-10-17"
+		req4 = _request(tag + "D", emp4, shift, company, d4, edit_in="07:18:55", edit_out="07:25:55")
+		att4 = _insert("Attendance", name=f"{tag}-ATT4", employee=emp4, attendance_date=d4, docstatus=1,
+			status="Present", shift=shift, company=company, attendance_request=req4.name,
+			in_time=f"{d4} 07:18:55", out_time=f"{d4} 07:25:55", working_hours=0.12)
+		ck = _insert("Employee Checkin", name=f"{tag}-Q1", employee=emp4, log_type="OUT", time=f"{d4} 07:30:00", shift=shift)
+		heal_on_checkin(frappe.get_doc("Employee Checkin", ck))
+		row = frappe.db.get_value("Attendance", att4, ["status", "out_time"], as_dict=True)
+		_assert(row.status == "Present" and str(row.out_time).endswith("07:25:55"),
+			f"a day whose two times the request set was rewritten: {row}")
+
+	check("HRMS: a punch leaves a day alone when the request set both times",
+		_both_times_set_by_the_request_stay)
+
+	def _a_request_without_shift_uses_the_days_shift():
+		"""Smit Shah's 14-10-2026 shape: the request has no shift (the field is hidden), his day
+		is IN 10:02, OUT 14:19, IN 18:38. First log to last log is 18:38, not the last OUT."""
+		emp5 = _insert("Employee", name=f"{tag}-EMP5", employee_name=f"{tag} No Shift",
+			status="Active", company=company, date_of_joining="2026-01-01")
+		d5 = "2026-10-14"
+		req5 = _request(tag + "E", emp5, None, company, d5, edit_in="10:02:02")
+		for i, (lt, t) in enumerate((("IN", "10:02:02"), ("OUT", "14:19:27"), ("IN", "18:38:33"))):
+			_insert("Employee Checkin", name=f"{tag}-S{i}", employee=emp5, log_type=lt, time=f"{d5} {t}", shift=shift)
+		att5 = _insert("Attendance", name=f"{tag}-ATT5", employee=emp5, attendance_date=d5, docstatus=1,
+			status="Present", shift=shift, company=company, attendance_request=req5.name,
+			in_time=f"{d5} 10:02:02", out_time=f"{d5} 18:38:33", working_hours=8.61)
+		heal_on_checkin(frappe.get_doc("Employee Checkin", f"{tag}-S2"))
+		row = frappe.db.get_value("Attendance", att5, ["status", "out_time", "working_hours"], as_dict=True)
+		_assert(row.status == "Present" and str(row.out_time).endswith("18:38:33"),
+			f"a request without a shift cut the day at the last OUT: {row}")
+
+	check("HRMS: a request without a shift is measured by the day's shift, first log to last",
+		_a_request_without_shift_uses_the_days_shift)
